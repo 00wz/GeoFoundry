@@ -28,7 +28,7 @@ namespace GeoFoundry.Bootstrap
                             throw new ArgumentException("Local PMTiles mode requires VectorArchivePath in Config.");
                         result.Vector = new PmTilesVectorTileSource(ResolveArchivePath(config.VectorArchivePath));
                         if (config.EnableRelief && !string.IsNullOrWhiteSpace(config.DemArchivePath))
-                            result.Dem = new PmTilesDemTileSource(ResolveArchivePath(config.DemArchivePath), config.TileSizePixels);
+                            result.Dem = new PmTilesDemTileSource(ResolveArchivePath(config.DemArchivePath), config.DemTileSizePixels);
                         break;
                     case TileSourceMode.RemoteHttp:
                         if (string.IsNullOrWhiteSpace(config.VectorTilesEndpointTemplate))
@@ -36,7 +36,7 @@ namespace GeoFoundry.Bootstrap
                         result._downloader = new TileDownloader(config.MaxConcurrentHttpRequests);
                         result.Vector = new HttpVectorTileSource(config.VectorTilesEndpointTemplate, result._downloader);
                         if (config.EnableRelief && !string.IsNullOrWhiteSpace(config.DemTilesEndpointTemplate))
-                            result.Dem = new HttpDemTileSource(config.DemTilesEndpointTemplate, result._downloader, config.TileSizePixels);
+                            result.Dem = new HttpDemTileSource(config.DemTilesEndpointTemplate, result._downloader, config.DemTileSizePixels);
                         break;
                     default:
                         throw new ArgumentOutOfRangeException(nameof(config.SourceMode), config.SourceMode, "Unknown tile source mode.");

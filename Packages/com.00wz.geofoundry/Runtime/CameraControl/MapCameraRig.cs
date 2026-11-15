@@ -217,7 +217,7 @@ namespace GeoFoundry.CameraControl
             Initialize(origin, heights);
 
         void IMapCameraBinding.SetStartPosition(double lonDeg, double latDeg, float distanceMeters) =>
-            SetCameraState(lonDeg, latDeg, distanceMeters, 0f, StartPitchDeg);
+            SetCameraState(lonDeg, latDeg, distanceMeters, 180f, StartPitchDeg);
 
         ITilePrioritizer IMapCameraBinding.CreatePrioritizer(ITilePrioritizer fallback) =>
             new MapCameraRigPrioritizer(this, fallback);

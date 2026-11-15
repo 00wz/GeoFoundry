@@ -51,11 +51,6 @@ namespace GeoFoundry.Bootstrap
         [Tooltip("Layer handlers, registered in list order.")]
         public List<LayerHandlerSO> LayerHandlers = new();
 
-        [Tooltip("Also provide the grids of the 8 neighbors for each tile (LayerLoadContext.Grids). Built-in handlers " +
-                 "do not need them; they cost 8 extra grids and a 5×5 DEM neighborhood instead of 3×3 per tile. " +
-                 "Enable only if a custom handler samples neighbor heights. When off, neighbor slots are empty.")]
-        public bool LoadNeighborGrids = false;
-
         [Header("Tile Loading and Budget")]
         [Tooltip("Maximum number of tiles built at the same time, including cancelling builds.")]
         [Range(1, 16)] public int MaxConcurrentLoads = 4;
@@ -83,22 +78,29 @@ namespace GeoFoundry.Bootstrap
         public float OriginCameraDistance = 1500f;
 
         [Header("Terrain")]
-        [Tooltip("Relief grid resolution per tile (N×N cells). 32 gives about 76 meters per cell at zoom 14. " +
-                 "Not used without relief.")]
-        [Range(4, 128)] public int TerrainGridResolution = 32;
-
         [Tooltip("Load DEM tiles and build relief. When off, the terrain is flat and no DEM requests are made; " +
                  "layer geometry is clipped to tile bounds the same way as with relief.")]
         [FormerlySerializedAs("EnableTerrain")]
         public bool EnableRelief = true;
 
+        [Tooltip("DEM tile width and height in pixels; must match the selected DEM source. Not used without relief.")]
+        [FormerlySerializedAs("TileSizePixels")]
+        [Min(2)] public int DemTileSizePixels = 256;
+
+        [Tooltip("Relief grid resolution per tile (N×N cells). 32 gives about 76 meters per cell at zoom 14. " +
+                 "Not used without relief.")]
+        [Range(4, 128)] public int TerrainGridResolution = 32;
+
+        [Tooltip("Also provide the grids of the 8 neighbors for each tile (LayerLoadContext.Grids), including " +
+                 "without relief. Built-in handlers do not need them; they cost 8 extra grids and, with relief, " +
+                 "a 5×5 DEM neighborhood instead of 3×3 per tile. Enable only if a custom handler samples " +
+                 "neighbor heights. When off, neighbor slots are empty.")]
+        public bool LoadNeighborGrids = false;
+
         [Header("Floating origin")]
         [Tooltip("When the camera moves horizontally farther than this distance (meters) from the current pivot, " +
                  "the pivot is moved under the camera.")]
         [Min(1f)] public float FloatingOriginThresholdMeters = 1000f;
-
-        [Tooltip("DEM tile width and height in pixels; must match the selected DEM source.")]
-        [Min(2)] public int TileSizePixels = 256;
 
         /// <summary>Returns the initial position as (longitude, latitude) in decimal degrees.</summary>
         public double2 GetOriginLonLat() => new double2(OriginLongitude, OriginLatitude);

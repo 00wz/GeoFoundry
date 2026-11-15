@@ -37,7 +37,7 @@ namespace GeoFoundry.Tests.EditMode
             string config = File.ReadAllText(Sample + "/Configs/InnsbruckConfig.asset");
             Assert.That(config, Does.Contain("GeoFoundry/Innsbruck/vector.pmtiles"));
             Assert.That(config, Does.Contain("GeoFoundry/Innsbruck/dem.pmtiles"));
-            Assert.That(config, Does.Contain("TileSizePixels: 128"));
+            Assert.That(config, Does.Contain("DemTileSizePixels: 128"));
             Assert.That(config, Does.Not.Contain("192.168."), "No development endpoint should ship in a sample");
         }
 

@@ -52,4 +52,4 @@ MonoBehaviour:
   TerrainGridResolution: 32
   EnableRelief: 1
   FloatingOriginThresholdMeters: 6000
-  TileSizePixels: 128
+  DemTileSizePixels: 128
