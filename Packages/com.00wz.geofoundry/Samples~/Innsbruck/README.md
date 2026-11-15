@@ -1,9 +1,22 @@
 # Innsbruck local map
 
 A configured map of Innsbruck with local MVT and Terrarium DEM archives, terrain,
-OpenMapTiles layers, camera navigation and visible data credits. About 14 MB of
-data covers 11.30–11.49° E and 47.22–47.34° N at zooms 0–14. DEM includes neighbor
-tiles and uses 128×128 pixels. The start position is 11.4041° E, 47.2692° N.
+OpenMapTiles layers, camera navigation and visible data credits. About 11 MB of
+data includes vectors covering 11.30–11.49° E and 47.22–47.34° N at zooms 0–14.
+DEM uses 128×128 pixels with regional fading and zero neighbor tiles, as described
+below. The start position is 11.4041° E, 47.2692° N.
+
+## Demonstration elevation
+
+At z14, original elevation is preserved within **8 km** of the start position and
+smoothly fades to zero between **8 and 12 km**. This transition is artificial,
+intended for the finite demonstration map.
+
+Lower zooms are averaged from the processed z14 heights; their larger pixel
+footprints can extend the transition beyond 12 km. Zero neighbor tiles surround
+the relief at every zoom so the outer coverage boundary meets the flat fallback
+ground. This does not stitch different LOD meshes inside the relief. Sources and
+processing details are recorded in the archive metadata.
 
 ## Import and run
 
