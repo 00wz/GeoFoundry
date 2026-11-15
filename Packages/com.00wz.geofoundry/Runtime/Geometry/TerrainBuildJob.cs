@@ -9,7 +9,8 @@ using UnityEngine;
 namespace GeoFoundry.Geometry
 {
     /// <summary>
-    /// Builds the terrain mesh of one tile: an (N+1)² vertex grid written to NativeList outputs, the same pattern
+    /// Builds the terrain mesh of one tile: an (N+1)² vertex grid with optional downward skirts along all four
+    /// edges, written to NativeList outputs, the same pattern
     /// as <see cref="SurfaceBuildJob"/>, <see cref="RoadBuildJob"/> and <see cref="BuildingBuildJob"/>.
     ///
     /// Unlike them, one <see cref="IJob"/> builds EXACTLY one mesh (no per-feature batch), and <see cref="Grid"/>
@@ -28,6 +29,7 @@ namespace GeoFoundry.Geometry
     {
         [ReadOnly] public GroundGrid Grid;
         public MercatorPivot LocalFrame;
+        public float SkirtDepthMeters;
 
         public NativeList<float3> Positions;
         public NativeList<float3> Normals;
@@ -62,6 +64,38 @@ namespace GeoFoundry.Geometry
                     Triangles.Add(i00); Triangles.Add(i01); Triangles.Add(i11);
                     Triangles.Add(i00); Triangles.Add(i11); Triangles.Add(i10);
                 }
+            }
+
+            if (SkirtDepthMeters <= 0f) return;
+
+            // Walk the perimeter with outward-facing winding. Each side has its own top/bottom vertices so
+            // the walls have horizontal normals without changing the ground normals or smoothing corners.
+            AddSkirt(0, 1, new float3(0, 0, -1));
+            AddSkirt(n, vps, new float3(1, 0, 0));
+            AddSkirt(n * vps + n, -1, new float3(0, 0, 1));
+            AddSkirt(n * vps, -vps, new float3(-1, 0, 0));
+        }
+
+        private void AddSkirt(int firstGridVertex, int gridStep, float3 normal)
+        {
+            int firstSkirtVertex = Positions.Length;
+            for (int i = 0; i <= Grid.SegmentsPerSide; i++)
+            {
+                int gridVertex = firstGridVertex + i * gridStep;
+                float3 top = Positions[gridVertex];
+                float2 uv = Uvs[gridVertex];
+                Positions.Add(top);
+                Positions.Add(top - new float3(0, SkirtDepthMeters, 0));
+                Normals.Add(normal);
+                Normals.Add(normal);
+                Uvs.Add(uv);
+                Uvs.Add(uv);
+
+                if (i == 0) continue;
+                int a = firstSkirtVertex + (i - 1) * 2;
+                int b = a + 2;
+                Triangles.Add(a); Triangles.Add(b); Triangles.Add(a + 1);
+                Triangles.Add(b); Triangles.Add(b + 1); Triangles.Add(a + 1);
             }
         }
     }

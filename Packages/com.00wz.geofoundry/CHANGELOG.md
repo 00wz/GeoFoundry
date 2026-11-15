@@ -29,6 +29,8 @@ Initial release.
 - Adaptive quadtree LOD driven by screen-space error, with GPU and heap memory budgets for tiles, load priorities
   and eviction.
 - Terrain elevation from DEM (or flat ground without it) and projection of layer geometry onto the ground grid.
+- Terrain tile skirts on all four edges to cover LOD gaps, with configurable depth on `DefaultTerrainHandler`
+  (100 meters by default; zero disables skirts).
 - A complete set of handlers for the OpenMapTiles 3.16 schema (`GeoFoundry.OpenMapTiles` assembly, assets in
   `Samples~/Innsbruck/Presets/OpenMapTiles/`) covering all 16 layers: surfaces, waterways, roads and railways with casings, dashes,
   tunnels and bridges, boundaries, extruded buildings, and screen-space labels and icons (place, POI, house numbers,

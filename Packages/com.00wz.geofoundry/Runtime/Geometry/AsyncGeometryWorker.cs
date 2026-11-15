@@ -246,23 +246,42 @@ namespace GeoFoundry.Geometry
 
         // ---- Terrain -----------------------------------------------------------
 
+        /// <summary>Default downward skirt depth in meters for terrain tile edges.</summary>
+        public const float DefaultTerrainSkirtDepthMeters = 100f;
+
         /// <summary>
         /// Builds the tile's terrain mesh using <see cref="TerrainBuildJob"/>. Unlike surfaces, roads and buildings,
         /// this produces exactly one <see cref="Mesh"/> per call (no per-feature batch), so a single
         /// <see cref="MeshRange"/> covers the whole buffer. <paramref name="grid"/> must be valid, as for the other
         /// methods (see the class documentation); without terrain elevation it is a flat 1×1 grid and the mesh is
-        /// a single quad.
+        /// a single quad with skirts. Skirts cover gaps between tiles at different LODs.
         /// </summary>
-        public static async Awaitable<Mesh> BuildTerrainMeshAsync(GroundGrid grid, TileCoord coord, MercatorPivot localFrame, CancellationToken ct)
+        public static Awaitable<Mesh> BuildTerrainMeshAsync(GroundGrid grid, TileCoord coord, MercatorPivot localFrame, CancellationToken ct)
+            => BuildTerrainMeshAsync(grid, coord, localFrame, DefaultTerrainSkirtDepthMeters, ct);
+
+        /// <summary>
+        /// Builds a terrain tile with downward skirts of <paramref name="skirtDepthMeters"/> along all four
+        /// edges, using the same mesh and material as the ground. The depth must be finite and nonnegative;
+        /// zero disables skirts. Ground grid heights, normals and surface triangulation are unchanged.
+        /// </summary>
+        public static async Awaitable<Mesh> BuildTerrainMeshAsync(
+            GroundGrid grid, TileCoord coord, MercatorPivot localFrame, float skirtDepthMeters, CancellationToken ct)
         {
             JobInputs.RequireGrid(grid, nameof(grid));
+            if (!math.isfinite(skirtDepthMeters) || skirtDepthMeters < 0f)
+                throw new ArgumentOutOfRangeException(nameof(skirtDepthMeters), "Skirt depth must be finite and nonnegative.");
+
             int n = grid.SegmentsPerSide;
-            var buffers = GeometryBuffers.Allocate(1, vertexCapacity: (n + 1) * (n + 1), indexCapacity: n * n * 6);
+            int skirtVertexCount = skirtDepthMeters > 0f ? 8 * (n + 1) : 0;
+            int skirtIndexCount = skirtDepthMeters > 0f ? 24 * n : 0;
+            var buffers = GeometryBuffers.Allocate(1,
+                vertexCapacity: (n + 1) * (n + 1) + skirtVertexCount, indexCapacity: n * n * 6 + skirtIndexCount);
 
             var job = new TerrainBuildJob
             {
                 Grid = grid,
                 LocalFrame = localFrame,
+                SkirtDepthMeters = skirtDepthMeters,
                 Positions = buffers.Positions,
                 Normals = buffers.Normals,
                 Uvs = buffers.Uvs,

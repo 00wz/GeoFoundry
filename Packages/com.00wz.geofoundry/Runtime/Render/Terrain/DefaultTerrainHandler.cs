@@ -18,6 +18,10 @@ namespace GeoFoundry.Render.Terrain
         [Tooltip("Opaque depth-writing material of the terrain; must render before the draped layers (Priority -50).")]
         [SerializeField] private Material _material;
 
+        [Tooltip("Downward skirt depth in meters along all tile edges, covering gaps between terrain LODs. Zero disables skirts.")]
+        [Min(0f)]
+        [SerializeField] private float _skirtDepthMeters = AsyncGeometryWorker.DefaultTerrainSkirtDepthMeters;
+
         public override async Awaitable<ITerrainHandlerInstance> OnTerrainLoadedAsync(TerrainLoadContext ctx)
         {
             if (_material == null)
@@ -27,7 +31,8 @@ namespace GeoFoundry.Render.Terrain
                 return null;
             }
 
-            var mesh = await AsyncGeometryWorker.BuildTerrainMeshAsync(ctx.Grid, ctx.TileCoord, ctx.LocalFrame, ctx.Ct);
+            var mesh = await AsyncGeometryWorker.BuildTerrainMeshAsync(
+                ctx.Grid, ctx.TileCoord, ctx.LocalFrame, _skirtDepthMeters, ctx.Ct);
             if (mesh == null) return null;
 
             // Vector layers take heights from the GroundGrid, not from the mesh, so the CPU copy is not needed

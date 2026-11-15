@@ -109,14 +109,36 @@ namespace GeoFoundry.Tests.PlayMode.Ground
             Assert.That(ground.MemoryBytes, Is.Zero, "a cancelled acquire holds no handle");
         }
 
-        /// <summary>Terrain without elevation is a single quad: 4 vertices, 2 triangles, at the fallback height.</summary>
+        /// <summary>Terrain without elevation is a quad with skirts on all four sides.</summary>
         [UnityTest]
-        public IEnumerator BuildTerrainMeshAsync_FlatGrid_ProducesSingleQuad() => Run(async ct =>
+        public IEnumerator BuildTerrainMeshAsync_FlatGrid_ProducesQuadWithDefaultSkirts() => Run(async ct =>
         {
             using var ground = new FlatGroundGridProvider();
             ground.TryGet(Coord, out var grid);
 
             var mesh = await AsyncGeometryWorker.BuildTerrainMeshAsync(grid, Coord, Pivot, ct);
+            try
+            {
+                Assert.That(mesh, Is.Not.Null);
+                Assert.That(mesh.vertexCount, Is.EqualTo(20));
+                Assert.That(mesh.triangles.Length, Is.EqualTo(30));
+                float groundHeight = GroundHeightDefaults.FallbackHeightMeters;
+                Assert.That(mesh.bounds.min.y, Is.EqualTo(groundHeight - AsyncGeometryWorker.DefaultTerrainSkirtDepthMeters).Within(1e-4f));
+                Assert.That(mesh.bounds.max.y, Is.EqualTo(groundHeight).Within(1e-4f));
+                Assert.That(grid.SampleHeightAtUv(new float2(0.5f, 0.5f)), Is.EqualTo(groundHeight));
+            }
+            finally
+            {
+                if (mesh != null) UnityEngine.Object.DestroyImmediate(mesh);
+            }
+        });
+
+        [UnityTest]
+        public IEnumerator BuildTerrainMeshAsync_ZeroSkirtDepth_ProducesSingleQuad() => Run(async ct =>
+        {
+            using var ground = new FlatGroundGridProvider();
+            ground.TryGet(Coord, out var grid);
+            var mesh = await AsyncGeometryWorker.BuildTerrainMeshAsync(grid, Coord, Pivot, 0f, ct);
             try
             {
                 Assert.That(mesh, Is.Not.Null);
@@ -130,6 +152,17 @@ namespace GeoFoundry.Tests.PlayMode.Ground
                 if (mesh != null) UnityEngine.Object.DestroyImmediate(mesh);
             }
         });
+
+        [TestCase(-1f)]
+        [TestCase(float.NaN)]
+        [TestCase(float.PositiveInfinity)]
+        public void BuildTerrainMeshAsync_InvalidSkirtDepth_Throws(float depth)
+        {
+            using var ground = new FlatGroundGridProvider();
+            ground.TryGet(Coord, out var grid);
+            var build = AsyncGeometryWorker.BuildTerrainMeshAsync(grid, Coord, Pivot, depth, CancellationToken.None);
+            Assert.Throws<ArgumentOutOfRangeException>(() => build.GetAwaiter().GetResult());
+        }
 
         private static IEnumerator Run(Func<CancellationToken, Awaitable> body, int timeoutSeconds = 30)
         {
