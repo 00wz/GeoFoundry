@@ -24,10 +24,16 @@ namespace GeoFoundry.Tests.EditMode.Bootstrap
     {
         private sealed class ThrowingVectorSource : IVectorTileSource, IDisposable
         {
+            public int DisposeCount;
+
             public Awaitable<NativeArray<byte>> GetTileAsync(TileCoord coord, Allocator allocator, CancellationToken ct) =>
                 throw new NotSupportedException();
 
-            public void Dispose() => throw new InvalidOperationException("vector source is broken");
+            public void Dispose()
+            {
+                DisposeCount++;
+                throw new InvalidOperationException("vector source is broken");
+            }
         }
 
         private sealed class CountingDemSource : IDemTileSource, IDisposable
@@ -57,22 +63,28 @@ namespace GeoFoundry.Tests.EditMode.Bootstrap
             try
             {
                 var bootstrapper = go.AddComponent<GeoFoundryBootstrapper>();
+                var vector = new ThrowingVectorSource();
                 var dem = new CountingDemSource();
                 var grids = new DemGroundGridProvider(dem, gridResolution: 4);
+                var sources = new ConfiguredTileSources();
+                typeof(ConfiguredTileSources).GetProperty(nameof(ConfiguredTileSources.Vector)).SetValue(sources, vector);
+                typeof(ConfiguredTileSources).GetProperty(nameof(ConfiguredTileSources.Dem)).SetValue(sources, dem);
                 Field("_ownedGridProvider").SetValue(bootstrapper, grids);
-                Field("_ownedVectorSource").SetValue(bootstrapper, new ThrowingVectorSource());
-                Field("_ownedDemSource").SetValue(bootstrapper, dem);
+                Field("_groundHeightProvider").SetValue(bootstrapper, new GroundGridHeightProvider(grids));
+                Field("_ownedSources").SetValue(bootstrapper, sources);
 
                 LogAssert.Expect(LogType.Exception, new Regex("vector source is broken"));
                 var onDisable = typeof(GeoFoundryBootstrapper).GetMethod("OnDisable", BindingFlags.Instance | BindingFlags.NonPublic);
                 Assert.That(onDisable, Is.Not.Null);
                 onDisable.Invoke(bootstrapper, null);
+                onDisable.Invoke(bootstrapper, null); // Repeated shutdown must not dispose dependencies twice.
 
+                Assert.That(vector.DisposeCount, Is.EqualTo(1));
                 Assert.That(dem.DisposeCount, Is.EqualTo(1), "source after the broken one is still disposed");
                 Assert.Throws<ObjectDisposedException>(
                     () => grids.AcquireAsync(new TileCoord(1, 0, 0), CancellationToken.None).GetAwaiter().GetResult(),
                     "grid provider is disposed");
-                foreach (var name in new[] { "_manager", "_originController", "_ownedGridProvider", "_ownedVectorSource", "_ownedDemSource", "_ownedDownloader" })
+                foreach (var name in new[] { "_manager", "_originController", "_ownedGridProvider", "_groundHeightProvider", "_ownedSources" })
                     Assert.That(Field(name).GetValue(bootstrapper), Is.Null, $"{name} is cleared");
             }
             finally
