@@ -37,8 +37,9 @@ For a configured example, [import the Innsbruck sample](Packages/com.00wz.geofou
 through Package Manager, wait for import to finish, open its scene and press Play.
 Data is installed automatically. Its imported presets are editable; tests check the package template.
 
-The repository's authoring scene also uses these presets. Import the sample
-before opening `Assets/Scenes/SampleScene.unity`; existing preset GUIDs are preserved.
+When working in a clone of this repository, open `Assets/Scenes/SampleScene.unity`
+and press Play. The scene uses the presets in `Assets/Configs/OpenMapTiles/` and
+the bundled archives in `Assets/StreamingAssets/Maps/`. Importing Innsbruck is optional.
 
 For a map from scratch:
 
