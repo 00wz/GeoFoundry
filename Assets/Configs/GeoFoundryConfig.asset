@@ -42,7 +42,7 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 48a21ac21c4a43ef8e677c3179b1fc94, type: 2}
   - {fileID: 11400000, guid: bee363ed11a543b0a9ce0a7889e735cd, type: 2}
   - {fileID: 11400000, guid: e399bba5c3da4ee0aef47d04f0826d13, type: 2}
-  LoadNeighborGrids: 1
+  LoadNeighborGrids: 0
   MaxConcurrentLoads: 16
   GpuBudgetMB: 512
   HeapBudgetMB: 256

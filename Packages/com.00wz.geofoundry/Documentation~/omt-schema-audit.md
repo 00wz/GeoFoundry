@@ -100,10 +100,8 @@ the reverse style order.
 | P-5 | aeroway | runway 0, gate/taxiway 1 | Airport gate labels 244 → Airport labels 243 | gate 0, runway/taxiway 1 |
 | P-6 | water_name | points 0–4, lines 3 | Water labels 208 → Lakeline labels 207 | points 0, lines 1 |
 
-Between layers the placement order is the order of the layers in the tile (this source writes them alphabetically),
-not the style order (labels of `place` over `mountain_peak` over `poi`/`park` over `aeroway` over
-`aerodrome_label` over `transportation_name` over `poi` over `housenumber` over `water_name` over `waterway`).
-This is outside the task (it needs a Core change) and is recorded in the Limitations.
+Between layers, the first layout scheduled for a tile gets the first chance to reserve space. This can vary
+between loads. The style defines a fixed order (for example, `place` above `mountain_peak` and `park`).
 
 ## water
 
@@ -428,8 +426,8 @@ fallback; we fall back to `name` (deliberate).
 
 ## Out of scope (recorded)
 
-- Placement order of labels between layers: tile layer order (alphabetical on this source) instead of the style
-  order (see [Label priorities](#label-priorities)); needs a Core change of `LayerLoadContext`/`ILayerHandler`.
+- Cross-layer style priority. Label layouts currently reserve space in scheduling order.
+  See [Label priorities](#label-priorities).
 - Label collisions across tiles.
 
 ## Not reproducible (Limitations)

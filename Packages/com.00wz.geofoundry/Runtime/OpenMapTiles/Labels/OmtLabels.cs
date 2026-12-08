@@ -191,7 +191,6 @@ namespace GeoFoundry.OpenMapTiles
                     // display zoom, SourceMaxZoom + OverzoomLevels.
                     LastTier = z >= settings.SourceMaxZoom ? math.max(tiers.y, settings.OverzoomLevels) : tiers.y,
                     Padding = settings.CollisionPadding,
-                    Occupancy = settings.GetOccupancy(ctx.TileRoot),
                     Occupy = occupy,
                     Positions = positions,
                     Vertices = vertices,
@@ -200,7 +199,8 @@ namespace GeoFoundry.OpenMapTiles
                     SubMeshes = subMeshes,
                     Bounds = bounds,
                 };
-                if (!await layout.Schedule().WaitNonBlockingAsync(ctx.Ct) || positions.Length == 0) return;
+                var layoutHandle = settings.ScheduleLayout(ctx.TileRoot, layout);
+                if (!await layoutHandle.WaitNonBlockingAsync(ctx.Ct) || positions.Length == 0) return;
 
                 var materials = new List<Material>(subMeshes.Length);
                 var kept = new List<int3>(subMeshes.Length);

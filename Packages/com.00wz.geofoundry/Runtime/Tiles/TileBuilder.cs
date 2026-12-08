@@ -159,10 +159,7 @@ namespace GeoFoundry.Tiles
                         mvtTile, coord, tileData, frame,
                         grids, _handlerRegistry, ct);
 
-                    // Layer handlers return null on cancellation and BuildAsync completes normally; without this
-                    // check a cancelled tile would be returned as complete.
                     ct.ThrowIfCancellationRequested();
-
                     tileData.AttachHandles(CollectHandles(gridHandles));
                     gridHandles = null;
                 }

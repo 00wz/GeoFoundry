@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Unity.Collections;
+using Unity.Jobs;
 using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -85,8 +86,26 @@ namespace GeoFoundry.OpenMapTiles
         internal const string DepthOcclusionProperty = "_GeoFoundryDepthOcclusion";
 
         private static readonly int DepthOcclusionId = Shader.PropertyToID(DepthOcclusionProperty);
-        private readonly Dictionary<Transform, NativeParallelMultiHashMap<int, float4>> _occupancy =
-            new Dictionary<Transform, NativeParallelMultiHashMap<int, float4>>();
+        private readonly Dictionary<Transform, TileOccupancy> _occupancy = new();
+
+        private sealed class TileOccupancy
+        {
+            private NativeParallelMultiHashMap<int, float4> _boxes = new(256, Allocator.Persistent);
+            private JobHandle _lastLayout;
+
+            public JobHandle Schedule(OmtLabelLayoutJob layout)
+            {
+                layout.Occupancy = _boxes;
+                _lastLayout = layout.Schedule(_lastLayout);
+                return _lastLayout;
+            }
+
+            public void Dispose()
+            {
+                _lastLayout.Complete();
+                _boxes.Dispose();
+            }
+        }
 
         public IReadOnlyList<string> NameKeys => _nameKeys;
         public OmtIconAtlas Icons => _icons;
@@ -144,12 +163,12 @@ namespace GeoFoundry.OpenMapTiles
         }
 
         /// <summary>
-        /// Returns the label occupancy of one tile load (keyed by its root transform), shared by all label layers of the
-        /// tile so that they avoid each other. Entries of unloaded tiles (destroyed roots) are released here.
+        /// Schedules collision checks and reservations in readiness order for this tile. The main thread
+        /// publishes the new dependency before any other handler can schedule its layout.
         /// </summary>
-        internal NativeParallelMultiHashMap<int, float4> GetOccupancy(Transform tileRoot)
+        internal JobHandle ScheduleLayout(Transform tileRoot, OmtLabelLayoutJob layout)
         {
-            if (_occupancy.TryGetValue(tileRoot, out var existing)) return existing;
+            if (_occupancy.TryGetValue(tileRoot, out var existing)) return existing.Schedule(layout);
 
             // A destroyed root compares equal to null; its key object stays usable for removal.
             var stale = new List<Transform>();
@@ -161,9 +180,9 @@ namespace GeoFoundry.OpenMapTiles
                 _occupancy.Remove(k);
             }
 
-            var boxes = new NativeParallelMultiHashMap<int, float4>(256, Allocator.Persistent);
-            _occupancy[tileRoot] = boxes;
-            return boxes;
+            var occupancy = new TileOccupancy();
+            _occupancy.Add(tileRoot, occupancy);
+            return occupancy.Schedule(layout);
         }
 
         // Not released in OnValidate: the atlases are referenced by the label meshes of loaded tiles.

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using GeoFoundry.Core.Coordinates;
 using GeoFoundry.Core.Ground;
@@ -17,10 +18,8 @@ namespace GeoFoundry.Tiles
     /// Handlers are called only through <see cref="ILayerHandler.OnLayerLoadedAsync"/> and build geometry with
     /// Jobs/Burst without blocking the main thread.
     ///
-    /// A failure of one handler is logged and does not affect other layers. Cancellation of <c>ct</c> is not an
-    /// error: it stops the build (<see cref="OperationCanceledException"/> before the next handler, or the handler's
-    /// own exception). If the last handler returns <c>null</c> on cancellation, the method completes normally; the
-    /// caller checks the token after the build (see <see cref="TileBuilder.PopulateAsync"/>).
+    /// Handlers start in traversal and registration order and may finish in any order. A handler failure is
+    /// logged independently. Every started handler finishes before the caller can release the tile and grids.
     /// </summary>
     internal static class VectorTileBuilder
     {
@@ -33,34 +32,48 @@ namespace GeoFoundry.Tiles
             LayerHandlerRegistry handlerRegistry,
             CancellationToken ct)
         {
-            for (int li = 0; li < tile.Layers.Count; li++)
+            var pending = new List<Awaitable>(tile.Layers.Count);
+            try
             {
-                var layer = tile.Layers[li];
-                string layerName = layer.Name.ToString();
-                var handlers = handlerRegistry.Get(layerName);
-                if (handlers.Count == 0) continue;
-
-                foreach (var handler in handlers)
+                for (int li = 0; li < tile.Layers.Count; li++)
                 {
-                    // After cancellation the remaining layers are not built: the tile will be released anyway.
-                    ct.ThrowIfCancellationRequested();
-
-                    try
+                    var layer = tile.Layers[li];
+                    string layerName = layer.Name.ToString();
+                    foreach (var handler in handlerRegistry.Get(layerName))
                     {
+                        ct.ThrowIfCancellationRequested();
                         var ctx = new LayerLoadContext(
                             layer, coord, tileData.Root, localFrame,
                             grids, ct);
-                        var inst = await handler.OnLayerLoadedAsync(ctx);
-                        if (inst != null) tileData.AttachLayerInstance(inst);
-                    }
-                    // An exception during cancellation is not a handler failure: it stops the tile build.
-                    catch (Exception ex) when (!ct.IsCancellationRequested)
-                    {
-                        Debug.LogError(
-                            $"[GeoFoundry] Handler {handler.GetType().Name} on '{layerName}' " +
-                            $"failed for {coord}: {ex}");
+                        pending.Add(BuildHandlerAsync(handler, ctx, tileData, layerName));
                     }
                 }
+            }
+            finally
+            {
+                // Drain even if dispatch was interrupted. Each operation owns its error and attaches its
+                // result immediately, so the join order cannot delay a ready layer or its budget accounting.
+                foreach (var operation in pending) await operation;
+            }
+            ct.ThrowIfCancellationRequested();
+        }
+
+        private static async Awaitable BuildHandlerAsync(ILayerHandler handler, LayerLoadContext ctx,
+            TileData tileData, string layerName)
+        {
+            try
+            {
+                var instance = await handler.OnLayerLoadedAsync(ctx);
+                if (instance != null)
+                {
+                    await Awaitable.MainThreadAsync();
+                    tileData.AttachLayerInstance(instance);
+                }
+            }
+            catch (Exception ex)
+            {
+                if (!ctx.Ct.IsCancellationRequested)
+                    Debug.LogError($"[GeoFoundry] Handler {handler.GetType().Name} on '{layerName}' failed for {ctx.TileCoord}: {ex}");
             }
         }
     }

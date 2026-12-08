@@ -28,8 +28,8 @@ namespace GeoFoundry.OpenMapTiles
     /// higher-priority label on any deeper tier, and that tier becomes its minimum display zoom, at which the shader
     /// fades it in. So the labels match the size at which the tile is actually shown, and tiles of the source's maximum
     /// zoom, which are viewed at much deeper zooms, show progressively more labels as the camera approaches.
-    /// The placed boxes go to <see cref="Occupancy"/>, which is shared by all label layers of the tile (they are built
-    /// one after another), so labels of different layers avoid each other too. Collisions across tile borders are not
+    /// The placed boxes go to <see cref="Occupancy"/>, shared by label layers of the tile. The settings chain
+    /// layout jobs so each sees earlier reservations. Collisions across tile borders are not
     /// resolved.
     /// </para>
     /// </remarks>

@@ -189,6 +189,43 @@ namespace GeoFoundry.Tests.PlayMode.OpenMapTiles
             });
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ScheduledLayouts_ShareReservationsOnlyForTheSameTile(bool sameTile)
+        {
+            using var tile = new OmtTestTile("place").Point(2000, 2000).Build();
+            var rootA = new GameObject("Tile A");
+            var rootB = new GameObject("Tile B");
+            var settings = ScriptableObject.CreateInstance<OmtTextSettings>();
+            var request = new[] { OmtLabelRequest.Create(0, OmtLabelKind.Point, 0, Text, 0) };
+            try
+            {
+                WithLayout(tile, new NativeArray<OmtLabelRequest>(request, Allocator.TempJob), 0, 0, a =>
+                {
+                    WithLayout(tile, new NativeArray<OmtLabelRequest>(request, Allocator.TempJob), 0, 0, b =>
+                    {
+                        var first = settings.ScheduleLayout(rootA.transform, a);
+                        try
+                        {
+                            var second = settings.ScheduleLayout(sameTile ? rootA.transform : rootB.transform, b);
+                            // Tear down the owner with both jobs scheduled. Each layout's outputs are still ours.
+                            Object.DestroyImmediate(settings);
+                            second.Complete();
+                        }
+                        finally { first.Complete(); }
+                        Assert.That(a.Positions.Length, Is.GreaterThan(0));
+                        Assert.That(b.Positions.Length, Is.EqualTo(sameTile ? 0 : a.Positions.Length));
+                    });
+                });
+            }
+            finally
+            {
+                if (settings != null) Object.DestroyImmediate(settings);
+                Object.DestroyImmediate(rootB);
+                Object.DestroyImmediate(rootA);
+            }
+        }
+
         // ---- label layout helpers -------------------------------------------
 
         private static readonly FixedString128Bytes Text = "AB AB";
@@ -202,6 +239,18 @@ namespace GeoFoundry.Tests.PlayMode.OpenMapTiles
         private static void RunLayout(GeoFoundry.Core.Mvt.NativeMvtTile tile, NativeArray<OmtLabelRequest> requests,
             int firstTier, int lastTier,
             System.Action<NativeList<float3>, NativeList<OmtLabelVertex>, NativeList<int>, NativeList<int3>> check)
+        {
+            using var occupancy = new NativeParallelMultiHashMap<int, float4>(64, Allocator.TempJob);
+            WithLayout(tile, requests, firstTier, lastTier, job =>
+            {
+                job.Occupancy = occupancy;
+                job.Run();
+                check(job.Positions, job.Vertices, job.Indices, job.SubMeshes);
+            });
+        }
+
+        private static void WithLayout(GeoFoundry.Core.Mvt.NativeMvtTile tile, NativeArray<OmtLabelRequest> requests,
+            int firstTier, int lastTier, System.Action<OmtLabelLayoutJob> run)
         {
             using var ground = new FlatGroundGridProvider();
             var rules = new NativeArray<OmtLabelRuleData>(1, Allocator.TempJob);
@@ -226,11 +275,10 @@ namespace GeoFoundry.Tests.PlayMode.OpenMapTiles
             var indices = new NativeList<int>(Allocator.TempJob);
             var subMeshes = new NativeList<int3>(Allocator.TempJob);
             var bounds = new NativeArray<float3>(2, Allocator.TempJob);
-            var occupancy = new NativeParallelMultiHashMap<int, float4>(64, Allocator.TempJob);
             try
             {
                 var layer = tile.GetLayer(0);
-                new OmtLabelLayoutJob
+                run(new OmtLabelLayoutJob
                 {
                     Requests = requests, Rules = rules, Glyphs = glyphs, Metrics = metrics, Icons = icons,
                     GeomTypes = layer.FeatureGeomTypesSlice, FeatureRingRange = layer.FeatureRingRangeSlice,
@@ -238,16 +286,14 @@ namespace GeoFoundry.Tests.PlayMode.OpenMapTiles
                     Grid = GroundTestUtils.FlatGrid(ground, Coord), LocalFrame = Frame, Lift = 2f, TileZoom = 14f,
                     FirstTier = firstTier, LastTier = lastTier, Padding = 2f,
                     Positions = positions, Vertices = vertices, Colors = colors,
-                    Indices = indices, SubMeshes = subMeshes, Bounds = bounds, Occupancy = occupancy, Occupy = true,
-                }.Run();
-
-                check(positions, vertices, indices, subMeshes);
+                    Indices = indices, SubMeshes = subMeshes, Bounds = bounds, Occupy = true,
+                });
             }
             finally
             {
                 rules.Dispose(); requests.Dispose(); glyphs.Dispose(); metrics.Dispose(); icons.Dispose();
                 positions.Dispose(); vertices.Dispose(); colors.Dispose();
-                indices.Dispose(); subMeshes.Dispose(); bounds.Dispose(); occupancy.Dispose();
+                indices.Dispose(); subMeshes.Dispose(); bounds.Dispose();
             }
         }
     }

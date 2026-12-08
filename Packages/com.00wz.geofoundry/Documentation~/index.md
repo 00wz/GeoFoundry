@@ -294,8 +294,9 @@ the blocks (`Default Height`, `Default Color`) as the camera approaches, startin
 - The schema sends different labels at different zooms by design (z14 carries far more POIs, short street names
   and house numbers than z13), and tiles switch instantly: a label that exists on only one of two zoom levels appears
   or disappears with its tile. There is no time-based cross-fade between tiles.
-- Labels are decluttered within a tile, across all its label layers in the order the layers come in the tile (some
-  sources write them alphabetically), not in the style's layer order; house numbers yield to the other layers.
+- Label layouts sharing the same text settings reserve space within each tile in scheduling order.
+  When labels from different layers overlap, the layer ready to place its labels first can claim the space.
+  House numbers check existing reservations and leave space available to subsequent layers.
   Collisions across tile borders are not resolved. Duplicates from the
   tile buffer are removed (only points inside the tile extent are labeled). A label takes space only from the zoom
   at which it becomes visible.

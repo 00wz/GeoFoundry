@@ -16,7 +16,8 @@ namespace GeoFoundry.Core.Handlers
     /// </para>
     /// <para>
     /// Several handlers can be registered for the same layer (for example, building → mesh + label + collider);
-    /// they are called in registration order.
+    /// they start on the main thread in registration order and may overlap within a tile. A handler that
+    /// shares writable job data with another handler must schedule the appropriate job dependencies.
     /// </para>
     /// </remarks>
     public interface ILayerHandler

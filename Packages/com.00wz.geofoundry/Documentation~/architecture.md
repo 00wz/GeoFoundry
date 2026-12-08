@@ -181,7 +181,8 @@ Their abstract [`TerrainHandlerSO`](../Runtime/Core/Handlers/TerrainHandlerSO.cs
 ScriptableObjects, so concrete handlers can be configured as assets in the Inspector.
 
 [`LayerHandlerRegistry`](../Runtime/Core/Handlers/LayerHandlerRegistry.cs) stores the registered `ILayerHandler`
-instances by MVT layer name. Multiple handlers can process the same layer; they are called in registration order.
+instances by MVT layer name. Handlers for the same layer start in registration order and may finish in any order.
+Each result is attached when ready. Handlers sharing a writable native container must coordinate its use.
 
 ### Tile ownership and handler instances
 

@@ -271,6 +271,25 @@ namespace GeoFoundry.Tests.PlayMode.Tiles
             }
         }
 
+        private sealed class DeferredLayerHandler : ILayerHandler, ILayerHandlerInstance
+        {
+            public string LayerName => TestLayerName;
+            public TileMemoryUsage MemoryUsage => new TileMemoryUsage(1, 1);
+            public readonly AwaitableCompletionSource Gate = new();
+            public bool Started, Disposed;
+            public string BorrowedName;
+
+            public async Awaitable<ILayerHandlerInstance> OnLayerLoadedAsync(LayerLoadContext ctx)
+            {
+                Started = true;
+                await Gate.Awaitable;
+                BorrowedName = ctx.Layer.Name.ToString();
+                return this;
+            }
+
+            public void Dispose() => Disposed = true;
+        }
+
         /// <summary>Handler for the <see cref="MinimalMvt"/> layer that records the tile's grids and builds nothing.</summary>
         private sealed class GridsRecordingLayerHandler : ILayerHandler
         {
@@ -404,6 +423,50 @@ namespace GeoFoundry.Tests.PlayMode.Tiles
         }
 
         // ---- TileBuilder -------------------------------------------------------
+
+        [UnityTest]
+        public IEnumerator PopulateAsync_OverlapsHandlers_AttachesOnCompletion_AndDrainsAfterFailureAndCancellation()
+        {
+            var first = new DeferredLayerHandler();
+            var slow = new DeferredLayerHandler();
+            var fast = new DeferredLayerHandler();
+            var registry = Registry(first);
+            registry.Register(slow);
+            registry.Register(fast);
+            var coord = Tile(0);
+            var source = new DeferredVectorTileSource();
+            _gridProvider = new FlatGroundGridProvider();
+            var builder = new TileBuilder(_gridProvider, source, null, registry, false);
+            using var tile = MakeTileData(coord);
+            using var cts = new CancellationTokenSource();
+            var build = builder.PopulateAsync(tile, coord, cts.Token);
+            source.Pending[coord].SetResult(MinimalMvt());
+            try
+            {
+                yield return WaitFor(() => first.Started && slow.Started && fast.Started, "all layer handlers");
+                fast.Gate.SetResult();
+                yield return WaitFor(() => tile.LayerInstanceCount == 1, "fast layer attached ahead of first");
+
+                LogAssert.Expect(LogType.Error, new Regex(@"Handler DeferredLayerHandler .*layer failure"));
+                first.Gate.SetException(new InvalidOperationException("layer failure"));
+                cts.Cancel();
+                yield return null;
+                Assert.That(build.GetAwaiter().IsCompleted, Is.False);
+                slow.Gate.SetResult();
+                yield return WaitFor(() => build.GetAwaiter().IsCompleted, "cancelled build drained");
+                Assert.Catch<OperationCanceledException>(() => build.GetAwaiter().GetResult());
+                Assert.That(slow.BorrowedName, Is.EqualTo(TestLayerName));
+                tile.Dispose();
+                Assert.That(fast.Disposed && slow.Disposed, Is.True);
+            }
+            finally
+            {
+                cts.Cancel();
+                first.Gate.TrySetResult();
+                slow.Gate.TrySetResult();
+                fast.Gate.TrySetResult();
+            }
+        }
 
         [UnityTest]
         public IEnumerator PopulateAsync_CancelledBeforeMvtConsumed_ReleasesMvtBytesWhenTheyArrive()
