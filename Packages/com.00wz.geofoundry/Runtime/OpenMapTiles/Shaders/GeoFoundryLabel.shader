@@ -12,6 +12,7 @@
 // and adds it in clip space. The display zoom at the anchor (from the camera distance and field of view, in the
 // MapLibre convention where the world is 512 * 2^zoom pixels wide and scene units are Web Mercator meters) fades
 // the label in at its min zoom and out at its max zoom, which is how decluttering tiers take effect.
+// Labels also fade near the horizon based on the viewing angle at the anchor (0 degrees straight down).
 // Occlusion. Both modes use the anchor pulled toward the camera by _DepthPull, so labels of POIs inside buildings
 // stay visible:
 //   Depth Texture (as MapLibre's calculate_visibility on terrain): the vertex shader compares the pulled anchor with
@@ -37,6 +38,8 @@ Shader "GeoFoundry/Label"
         [Enum(Depth Buffer, 0, Depth Texture, 1)] _Occlusion("Occlusion", Float) = 1
         _DepthPull("Depth Pull (m)", Float) = 60
         _FadeRange("Zoom Fade Range", Range(0.05, 1)) = 0.25
+        _MaxViewAngle("Max View Angle from Down (°)", Range(1, 90)) = 85
+        _ViewAngleFadeRange("View Angle Fade Range (°)", Range(0.1, 90)) = 5
     }
 
     SubShader
@@ -78,6 +81,8 @@ Shader "GeoFoundry/Label"
                 float _Occlusion;
                 float _DepthPull;
                 float _FadeRange;
+                float _MaxViewAngle;
+                float _ViewAngleFadeRange;
             CBUFFER_END
 
             // Set per camera by OmtTextSettings: 1 if the camera depth texture is available.
@@ -117,6 +122,17 @@ Shader "GeoFoundry/Label"
                     // abs: the projection is flipped when rendering into a texture on some platforms.
                     mpp = 2.0 * max(-positionVS.z, 1e-3) / (abs(UNITY_MATRIX_P._m11) * screenHeight);
                 return log2(WORLD_SIZE_METERS / (TILE_PIXELS * mpp));
+            }
+
+            float HorizonVisibility(float3 toCamera, float camDist)
+            {
+                // The ray's downward component is the sine of its elevation below the horizon.
+                float down = unity_OrthoParams.w > 0.5
+                    ? -GetViewForwardDir().y
+                    : toCamera.y / max(camDist, 1e-6);
+                float cutoff = 90.0 - _MaxViewAngle;
+                float fullyVisible = min(cutoff + _ViewAngleFadeRange, 90.0);
+                return smoothstep(sin(radians(cutoff)), sin(radians(fullyVisible)), down);
             }
 
             // Device depth of the scene at a screen UV: the raw depth-buffer value, not linear eye depth. Sampled in
@@ -221,9 +237,10 @@ Shader "GeoFoundry/Label"
                 float camDist = length(toCamera);
                 float3 pulledWS = anchorWS + toCamera / max(camDist, 1e-3) * min(_DepthPull, camDist * 0.9);
 
-                // Zoom fade.
+                // Zoom and horizon fade.
                 float zoom = DisplayZoom(anchorWS);
                 float fade = saturate((zoom - input.uv1.z) / _FadeRange) * saturate((input.uv1.w - zoom) / _FadeRange);
+                fade *= HorizonVisibility(toCamera, camDist);
                 float4 pulledCS = TransformWorldToHClip(pulledWS);
                 bool depthTexture = _Occlusion > 0.5 && _GeoFoundryDepthOcclusion > 0.5;
                 if (depthTexture && fade > 0.0 && clip.w > 0.0 && pulledCS.w > 0.0)
