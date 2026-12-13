@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="662" height="156" viewBox="38 65 662 156" role="img" aria-labelledby="title desc">
+<title id="title">GeoFoundry logo</title>
+<desc id="desc">Isometric terrain tiles with elevation peaks in teal and orange, paired with the GeoFoundry wordmark.</desc>
+<defs><linearGradient id="upper" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#69E7CD"/><stop offset="1" stop-color="#16B9A5"/></linearGradient><linearGradient id="front" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#187C87"/><stop offset="1" stop-color="#0F4E65"/></linearGradient><linearGradient id="peak" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#FFC46B"/><stop offset="1" stop-color="#EF794B"/></linearGradient></defs>
+<g transform="translate(22 11)">
+<path d="M22 124 113 176 113 206 22 154Z" fill="#0E5466"/>
+<path d="M113 176 204 124 204 154 113 206Z" fill="url(#front)"/>
+<path d="M22 124 113 72 204 124 113 176Z" fill="url(#upper)"/>
+<path d="m45 125 68-39 68 39-68 39Z" fill="#0C5668" opacity=".8"/>
+<path d="m56 125 57-33 57 33-57 33Z" fill="#165E6A"/>
+<path d="m34 124 79 46 79-46" fill="none" stroke="#B7F8E7" stroke-width="2" opacity=".8"/>
+<path d="m55 112 58-34 58 34M45 138l68-39 68 39" stroke="#C5FFF3" stroke-width="2" fill="none" opacity=".34"/>
+<path d="M22 124 113 72 204 124 113 176Z" fill="none" stroke="#B8FFF0" stroke-width="4" stroke-linejoin="round"/>
+<path d="m72 130 40-67 30 49 24 18-53 30Z" fill="url(#peak)"/>
+<path d="m112 63 30 49 24 18-53 30Z" fill="#E86B4B" opacity=".9"/>
+<path d="m72 130 40-67 15 25-16-9-13 25Z" fill="#FFE0A5"/>
+<circle cx="113" cy="63" r="5" fill="#FFF2D0"/>
+</g>
+<g fill="#102D40" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="78" font-weight="750" letter-spacing="-3"><text x="255" y="165">Geo<tspan fill="#159F9C">Foundry</tspan></text></g>
+</svg>

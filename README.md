@@ -1,9 +1,34 @@
-# GeoFoundry
+<h1 align="center"><img src="docs/geofoundry-logo.svg" alt="GeoFoundry" width="400"></h1>
 
 A Unity package for building 3D maps from MVT vector tiles and DEM elevation data. What gets built from the data
 is decided by layer handlers, so the package is not tied to a particular tile schema: the built-in handlers
 (buildings, roads, water, landuse, landcover, parks) target the OpenMapTiles schema, and other schemas get their own
 handlers. Heavy computation runs on Burst and the Job System, including in WebGL builds.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%">
+      <a href="docs/screenshots/new-york.webp"><img src="docs/screenshots/new-york.webp" alt="3D buildings in Lower Manhattan, New York" width="400"></a><br>
+      New York
+    </td>
+    <td width="50%">
+      <a href="docs/screenshots/everest-region.webp"><img src="docs/screenshots/everest-region.webp" alt="Mountain terrain in the Everest region" width="400"></a><br>
+      Everest region
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <a href="docs/screenshots/innsbruck.webp"><img src="docs/screenshots/innsbruck.webp" alt="Innsbruck and the surrounding Alpine terrain" width="400"></a><br>
+      Innsbruck sample
+    </td>
+    <td width="50%">
+      <a href="docs/screenshots/world.webp"><img src="docs/screenshots/world.webp" alt="Map at world scale showing Europe, North Africa, and the Atlantic" width="400"></a><br>
+      World view
+    </td>
+  </tr>
+</table>
 
 ## Installation
 
