@@ -5,9 +5,7 @@ using UnityEngine;
 namespace GeoFoundry.OpenMapTiles
 {
     /// <summary>
-    /// Parses CSS colors as written in the MapLibre style of OpenMapTiles (<c>hsl(…)</c>, <c>hsla(…)</c>,
-    /// <c>rgb(…)</c>, <c>rgba(…)</c>, <c>#rgb</c>, <c>#rrggbb</c>), so default style tables can be copied from
-    /// <c>layers/*/style.json</c> verbatim. Used when building defaults, not per tile.
+    /// Parses CSS colors in <c>hsl</c>, <c>hsla</c>, <c>rgb</c>, <c>rgba</c>, <c>#rgb</c> and <c>#rrggbb</c> formats.
     /// </summary>
     public static class OmtColor
     {
@@ -69,9 +67,8 @@ namespace GeoFoundry.OpenMapTiles
         }
 
         /// <summary>
-        /// Converts an sRGB color (as authored in the inspector or the style) to a vertex color. Vertex colors are
-        /// not color-space converted by Unity, so in a Linear color space project they are linearized here; the
-        /// GeoFoundry shaders multiply albedo by the vertex color as is.
+        /// Converts an sRGB color to a vertex color. Unity skips color space conversion for vertex colors,
+        /// so this method linearizes them in projects using the Linear color space.
         /// </summary>
         public static Color32 ToVertex(Color color)
         {

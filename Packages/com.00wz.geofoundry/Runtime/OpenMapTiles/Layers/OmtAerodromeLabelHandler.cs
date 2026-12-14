@@ -6,7 +6,7 @@ namespace GeoFoundry.OpenMapTiles
 {
     /// <summary>
     /// Handler of the OpenMapTiles <c>aerodrome_label</c> layer: airport markers with the <c>name</c>, prioritized by
-    /// <c>class</c> (international first). Like the style, only airports with an IATA code (<c>iata</c>) are labeled
+    /// <c>class</c> (international first). Only airports with an IATA code (<c>iata</c>) are labeled
     /// unless <see cref="_requireIata"/> is off. The IATA code (falling back to <c>icao</c>) or the elevation
     /// (<c>ele</c>) can be shown below the name.
     /// </summary>
@@ -27,7 +27,7 @@ namespace GeoFoundry.OpenMapTiles
         [Tooltip("What is shown below the name.")]
         [SerializeField] private SecondLine _secondLine = SecondLine.None;
 
-        [Tooltip("Labels only airports with an IATA code, as the style does.")]
+        [Tooltip("Label only airports with an IATA code.")]
         [SerializeField] private bool _requireIata = true;
 
         public override string LayerName => "aerodrome_label";

@@ -10,7 +10,7 @@ namespace GeoFoundry.OpenMapTiles
     /// shield icon of the class, and motorway junction labels at <c>subclass=junction</c> points.
     /// </summary>
     /// <remarks>
-    /// Motorway shields are spaced wider than the others, as in the style. <c>network</c>, <c>ref_length</c> and the
+    /// Motorway shields are spaced farther apart. <c>network</c>, <c>ref_length</c> and the
     /// other <c>route_n_*</c> concurrencies are not drawn separately: the
     /// shield background is chosen by class and stretched to the text. <c>brunnel</c>, <c>level</c>, <c>layer</c> and
     /// <c>indoor</c> can be used to hide labels through <see cref="_hideIndoor"/>.

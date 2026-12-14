@@ -8,8 +8,7 @@ namespace GeoFoundry.OpenMapTiles
     /// Handler of the OpenMapTiles <c>mountain_peak</c> layer: peaks, volcanoes and saddles with an elevation as icons
     /// with their <c>name</c> and elevation (<c>ele</c> in meters, or <c>ele_ft</c> in feet where
     /// <c>customary_ft=1</c>) by class priority (the schema's <c>rank</c> is local to each zoom's label grid); ridges,
-    /// aretes and cliffs (LineString features) as lines with names along them. Like the style, points without
-    /// <c>ele</c> are not labeled.
+    /// aretes and cliffs (LineString features) as lines with names along them. Point labels require <c>ele</c>.
     /// </summary>
     [CreateAssetMenu(menuName = "GeoFoundry/Layers/OpenMapTiles/Mountain Peak", fileName = "OmtMountainPeak")]
     public sealed class OmtMountainPeakHandler : OmtLayerHandler

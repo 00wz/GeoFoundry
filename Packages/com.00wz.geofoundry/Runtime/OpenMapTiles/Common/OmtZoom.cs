@@ -13,7 +13,7 @@ namespace GeoFoundry.OpenMapTiles
         /// <summary>Length of the equator in Web Mercator meters: the width of the world in scene units.</summary>
         public const double WorldSizeMeters = 40075016.685578488;
 
-        /// <summary>Pixel size of a tile in the MapLibre convention used by the OpenMapTiles style.</summary>
+        /// <summary>Tile size in pixels using the MapLibre zoom convention.</summary>
         public const double TilePixels = 512.0;
 
         /// <summary>Returns the size of one style pixel in Mercator meters at zoom <paramref name="zoom"/>.</summary>

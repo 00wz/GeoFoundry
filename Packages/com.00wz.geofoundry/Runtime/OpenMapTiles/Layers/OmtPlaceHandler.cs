@@ -8,9 +8,8 @@ namespace GeoFoundry.OpenMapTiles
     /// Handler of the OpenMapTiles <c>place</c> layer: names of continents, countries, states, cities, towns, villages,
     /// suburbs, neighbourhoods, islands and aboriginal lands, styled by <c>class</c> and <c>capital</c> (capitals get a
     /// star marker) and placed by class, then by <c>rank</c> up to 10 (the global Natural Earth ranks; higher ranks are
-    /// local to each zoom's label grid in the schema). Rules can limit the rank (<see cref="OmtLabelRule.MaxRank"/>:
-    /// states of rank 1–2, as in the style). Countries whose <c>iso_a2</c> is listed in <see cref="_hiddenCountries"/>
-    /// are not labeled (the style hides Vatican City, <c>VA</c>, next to Rome).
+    /// local to each zoom's label grid in the schema). <see cref="OmtLabelRule.MaxRank"/> limits the rank per rule.
+    /// Countries listed by <c>iso_a2</c> in <see cref="_hiddenCountries"/> are skipped (by default, <c>VA</c>).
     /// </summary>
     [CreateAssetMenu(menuName = "GeoFoundry/Layers/OpenMapTiles/Place", fileName = "OmtPlace")]
     public sealed class OmtPlaceHandler : OmtLayerHandler

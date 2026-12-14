@@ -74,16 +74,16 @@ namespace GeoFoundry.OpenMapTiles
     public enum OmtLineWidthMode
     {
         /// <summary>
-        /// As in the style: the real width, but at least a minimum in screen pixels, evaluated per frame by the
-        /// <c>GeoFoundry/OMT Line Lit</c> shader; lines fade in at their minimum zoom.
+        /// The <c>GeoFoundry/OMT Line Lit</c> shader applies a minimum width in screen pixels each frame.
+        /// Lines fade in at their minimum zoom.
         /// </summary>
         Style,
 
         /// <summary>
         /// The real ground width only (<see cref="OmtLineWidth.RealMeters"/>), built by the package
         /// (<c>AsyncGeometryWorker.BuildLineMeshAsync</c>, <c>GeoFoundry/Line Lit</c>): no pixel minimums and no zoom
-        /// fade, so thin lines become sub-pixel from afar. Lines the style sizes in pixels only use
-        /// <see cref="OmtLineRule.RealWidthMeters"/>; rules without any width in meters are not drawn.
+        /// fade, so thin lines become sub-pixel from afar. Pixel-based rules use <see cref="OmtLineRule.RealWidthMeters"/>.
+        /// Lines without a width in meters are skipped.
         /// </summary>
         RealWorld,
     }

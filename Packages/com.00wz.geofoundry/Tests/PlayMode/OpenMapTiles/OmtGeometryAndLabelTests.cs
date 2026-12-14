@@ -169,7 +169,7 @@ namespace GeoFoundry.Tests.PlayMode.OpenMapTiles
             using var tile = new OmtTestTile("place")
                 .Point(2000, 2000)        // 0: placed from the first tier
                 .Point(2040, 2000)        // 1: overlaps 0 down to tier 2
-                .Point(1000, 1000)        // 2: alone, but its style shows it from zoom 15
+                .Point(1000, 1000)        // 2: isolated, with a minimum zoom of 15
                 .Build();
 
             var requests = new NativeArray<OmtLabelRequest>(3, Allocator.TempJob);
@@ -185,7 +185,7 @@ namespace GeoFoundry.Tests.PlayMode.OpenMapTiles
                 Assert.That(vertices[0].Uv1.z, Is.EqualTo(11f), "tier -3: shown from three zooms below the tile zoom");
                 Assert.That(vertices[vPerLabel].Uv1.z, Is.GreaterThan(11f).And.LessThanOrEqualTo(18f),
                     "the overlapping label appears deeper, within the tiers");
-                Assert.That(vertices[2 * vPerLabel].Uv1.z, Is.EqualTo(15f), "the style min zoom still applies");
+                Assert.That(vertices[2 * vPerLabel].Uv1.z, Is.EqualTo(15f), "the request's minimum zoom still applies");
             });
         }
 

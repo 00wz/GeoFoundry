@@ -127,12 +127,9 @@ building UVs are in meters: set the texture density with the material's Tiling.
 
 ## OpenMapTiles handlers
 
-The package ships a complete set of handlers for the [OpenMapTiles](https://openmaptiles.org/schema/) 3.16 schema
-(assembly `GeoFoundry.OpenMapTiles`, namespace `GeoFoundry.OpenMapTiles`), with ready-made presets in the Innsbruck sample. Every layer of the schema has a handler, and every attribute that carries rendering
-information is read. The default look follows the official "OSM OpenMapTiles" style (colors, widths, casings, dashes,
-icons, label fonts, zoom ranges, filters and draw order), never shows a class before the schema puts it into the
-tiles, and every table is editable in the inspector of the handler asset. The audit of the defaults against the schema
-and the style is in [omt-schema-audit.md](omt-schema-audit.md).
+The `GeoFoundry.OpenMapTiles` assembly includes handlers for all 16 layers of the
+[OpenMapTiles 3.16 schema](https://openmaptiles.org/schema/). The Innsbruck sample includes ready-to-use presets.
+Select a handler asset in the Inspector to edit its colors, widths, dash patterns, label rules and zoom thresholds.
 
 | Layer | Handler | Output |
 |---|---|---|
@@ -161,8 +158,7 @@ isolated imports, leaving your customized copy untouched.
 Assign the copied `Omt*` handlers and `Terrain` to `GeoFoundryConfig.LayerHandlers`
 / `TerrainHandler`. `OmtTextSettings` is shared by all label-producing handlers: it holds the fonts (Noto Sans
 Regular/Bold/Italic are included), the name language preference (`name:en`, `name` by default; put e.g. `name:ru`
-first for Russian names), the label and icon materials and the icon atlas (`OmtIconAtlas`, built from the style's
-icons with `Tools~/omt-icons/build_atlas.py`).
+first for Russian names), the label and icon materials and the icon atlas (`OmtIconAtlas`).
 
 `OmtTileScreenSize` is shared by `OmtTextSettings` and `OmtBuildingHandler`. Keep its `Max Pixels` equal to
 `GeoFoundryConfig.Lod.MaxTileScreenSizePixels`: handlers cannot query the tile selection,
@@ -171,21 +167,15 @@ and label decluttering and the building fade depend on how large tiles appear on
 
 ### Attribution
 
-The Innsbruck scene includes visible map and terrain credits. For a custom scene,
-add your own credits, for example `© OpenMapTiles © OpenStreetMap contributors`
-in a corner of the screen.
+The Innsbruck scene displays map and terrain credits. See [Third Party Notices](../Third%20Party%20Notices.md)
+for the data sources. When creating a scene, show the credits required by your map and terrain providers.
 
-### Rebuilding the icon atlas
+### Editing the icon atlas
 
-`Tools~/omt-icons/build_atlas.py` rasterizes the SVG icons of the openmaptiles repository (`style/icons`) into
-`omt-icons.png` + `omt-icons.json`. It needs Python 3 with Pillow and Inkscape 1.x:
-
-```
-python build_atlas.py <openmaptiles>/style/icons <package>/Presets/OpenMapTiles/Icons --inkscape <path to inkscape> --width 512
-```
-
-Icon names are the SVG file names without the extension; label rules refer to them (`{class}`/`{subclass}`
-placeholders are replaced by the feature's values).
+In `Presets/OpenMapTiles/Icons`, `omt-icons.json` maps each icon name to a rectangle in `omt-icons.png`.
+To replace a symbol, draw inside its existing rectangle and keep the texture dimensions unchanged.
+Coordinates start at the top left. If you repack the atlas, update the dimensions, rectangles and `pixelRatio`
+in the index. Keep the names used by label rules, which can include `{class}` and `{subclass}` placeholders.
 
 ### Draw order
 
@@ -208,15 +198,14 @@ assigned material deviates from it:
 | −42 | water | −26 | boundary |
 | −40 | park outline | 0 | buildings |
 
-As in the style, land use and aeroway areas lie below the land cover, so a park or grass inside a residential area
-stays visible; waterway lines lie below the water polygons (a river line is covered by its riverbank); park outlines,
-aeroway lines and land use outlines lie above the water. Inside one mesh the order of the features is the draw order (casings below fills, tunnels below ground
-roads below bridges). Colors come from the style tables as vertex colors, so the preset materials have a white base
-color. The alpha of a color is the style's fill or line opacity: both draped shaders blend by the vertex alpha
-(staying in the opaque queue, where the Sorting Priority orders them), so semi-transparent fills such as the park
-tint or intermittent water show the layers below. In the deferred path they blend into the GBuffer like URP's GBuffer
-decals: always for the line shaders, and for `GeoFoundry/Surface Lit` when the material's **Deferred Blend** is on
-(all layer presets). The terrain writes the whole GBuffer as any opaque object.
+Land cover draws over land use and aeroway areas so grass remains visible inside residential areas.
+Water polygons cover river centerlines. Park outlines, aeroway lines and land use outlines draw above water.
+Within a mesh, casings draw before fills, and tunnels draw before surface roads and bridges.
+
+Preset materials have a white base color because the rules supply vertex colors. The draped shaders blend
+by vertex alpha in the opaque queue, so layers beneath parks and intermittent water remain visible.
+In deferred rendering, line shaders always blend into the GBuffer. `GeoFoundry/Surface Lit` does so when
+**Deferred Blend** is enabled, as it is in all layer presets. Terrain writes the entire GBuffer.
 
 The terrain is required: it is the occlusion base of the draped layers and must render before them (priority −50)
 with an opaque depth-writing shader; `DefaultTerrain` uses URP Lit. The bootstrapper does not start without a terrain
@@ -240,15 +229,14 @@ has no fade): below it the polygon falls through to the next matching rule, and 
 drawn. The ribbons are built and draped onto the ground at the tile's pixel size; the shader resizes them along the
 ribbon and follows the ground's tangent plane.
 
-A rule's width is `max(WidthMeters / metersPerPixel, MinWidthPixels)`. The defaults were fitted to the style's widths
-over zooms 12–16 at Moscow's latitude.
+A rule's width in pixels is `max(WidthMeters / metersPerPixel, MinWidthPixels)`.
 
 By default the transportation handler draws its lines at their real ground width only (Width Mode Real World): the
 rules' `WidthMeters` and casing meters, without the pixel minimums and the zoom fade, built by `BuildLineMeshAsync`
 and drawn with `GeoFoundry/Line Lit` (preset material `OmtTransportationRealWidth`). Thin lines become sub-pixel from
-afar. Lines the style sizes in pixels only (paths, tracks, ferries) use the rule's `RealWidthMeters` (defaults: 2 m
-paths, 3 m tracks, 5 m ferries); casings without a border in meters are not drawn. Width Mode Style draws them as
-described above, with `GeoFoundry/OMT Line Lit` (preset material `OmtTransportation`).
+afar. For pixel-based rules, `RealWidthMeters` supplies the ground width (2 m for paths, 3 m for tracks and 5 m
+for ferries by default). Casings require a border width in meters. Select **Style** to use the pixel minimum
+and zoom fade with `GeoFoundry/OMT Line Lit` (preset material `OmtTransportation`).
 
 Labels are screen-space. The tile selection shows a tile of zoom `Z` while it is between `S / 2` and `S` pixels wide
 (`S` is `Lod.MaxTileScreenSizePixels`, mirrored in `OmtTileScreenSize.MaxPixels`), that is at display zooms
@@ -268,11 +256,10 @@ so labels of POIs inside buildings stay visible. The label materials' `Occlusion
 - `Depth Buffer`: the whole label gets the depth of the pulled anchor and is depth-tested per pixel, with no extra
   cost, but under a tilted camera the ground or a building in front can cut off part of a label.
 
-Zooms follow the OpenMapTiles schema (3.16): the minimum zoom of a fill, line or label rule is never below the tile
-zoom from which the schema puts its class into the tiles; otherwise the zoom is the style's. Labels thus fade in with
-the zoom instead of popping up with the tile that first carries them. The schema's `rank` is the order within each zoom's label grid (the same POI may be
-rank 1 at z13 and 5 at z14), so only the global ranks (up to 10 in `place`: countries, states, major cities) order
-the labels; equal priorities are resolved by the label text, so tiles of different zooms pick the same winners.
+The default rules account for the zoom at which each class first appears in OpenMapTiles 3.16.
+Labels fade in as the display zoom reaches their minimum. The schema's `rank` is local to each zoom's label grid
+(the same POI may rank 1 at z13 and 5 at z14). Only global ranks up to 10 in `place` affect label order.
+Label text breaks ties consistently across zoom levels.
 
 ### Buildings
 
@@ -302,16 +289,9 @@ the blocks (`Default Height`, `Default Color`) as the camera approaches, startin
   at which it becomes visible.
 - Text is laid out without complex shaping (Arabic joining, Indic scripts) or right-to-left reordering; scripts
   covered by the fonts (Latin, Cyrillic, Greek with Noto Sans) render correctly.
-- Fill patterns of the style (forest leaves, wetland reeds, military hatching, cemetery and quarry patterns) are not
-  reproduced; where the style colors a fill only under its pattern (bright yellow marsh), the class color is used.
-- One value per rule: zoom-interpolated colors, widths, opacities and text sizes of the style are not reproduced
-  (fills and lines use one color, labels the text size at zoom 14). Below zoom 12 lines keep their minimum width and are
-  thicker than in the style. The maximum zoom of fills and their opacity ramps are not reproduced.
-- `line-offset` (outlines drawn inside the area) is not reproduced.
-- Text shown later than its icon (`text-field` zoom stops: airports from 8 with names from 11, peaks from 7 with names
-  from 12, the city dot below 7, the capital star below 8) is not reproduced: labels start at the text zoom, and the
-  capital star stays at all zooms. `text-variable-anchor`, `text-offset`, `text-line-height`, `icon-text-fit-padding`,
-  icon halos and icon opacity, and the −90° rotated, faded arrows of `Oneway opposite` are not reproduced.
+- Fills use solid colors. Pattern fills, fill opacity ramps and inset outlines are unsupported.
+- Each rule has a fixed color and text size. Line widths follow the selected width mode.
+- Icons and text share a minimum zoom. Label anchors are fixed. Icon halos and separate icon opacity are unsupported.
 - The building fade covers heights and colors, not the footprints: the merged blocks of zoom 13 still switch to the
   individual buildings with the tile. It follows the camera's zoom, not the load time: a tile that finishes loading
   after the camera has passed the start zoom appears partly faded in. The `MotionVectors` pass draws the buildings at

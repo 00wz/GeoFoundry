@@ -63,29 +63,27 @@ namespace GeoFoundry.Tests.EditMode.OpenMapTiles
         }
 
         [Test]
-        public void StyleDefaults_KeepTheStyleOpacityAsAlpha()
+        public void StyleDefaults_StoreFillOpacityInAlpha()
         {
             Assert.That(OmtStyleDefaults.ParkFills()[0].Color.a, Is.EqualTo(0.15f).Within(1e-4f), "the park tint is see-through");
             Assert.That(OmtStyleDefaults.WaterIntermittent.a, Is.EqualTo(0.85f).Within(1e-4f));
-            Assert.That(OmtStyleDefaults.LandcoverFills()[0].Color.a, Is.EqualTo(1f), "opaque style fills stay opaque");
+            Assert.That(OmtStyleDefaults.LandcoverFills()[0].Color.a, Is.EqualTo(1f), "opaque fills stay opaque");
             Assert.That(OmtColor.ToVertex(new Color(1f, 0f, 0f, 0.15f)).a, Is.EqualTo(38), "alpha reaches the vertex color");
         }
 
         [Test]
-        public void DrawOrder_PutsLanduseAndAerowayBelowLandcover_AsTheStyle()
+        public void DrawOrder_PutsLanduseAndAerowayBelowLandcover()
         {
             Assert.That(OmtDrawOrder.Landuse, Is.LessThan(OmtDrawOrder.Landcover));
             Assert.That(OmtDrawOrder.AerowayFill, Is.LessThan(OmtDrawOrder.Landcover));
             Assert.That(OmtDrawOrder.Terrain, Is.LessThan(OmtDrawOrder.Landuse));
-            // Style order: waterway 47–51, water 52–53, park lines 55–56, aeroway lines 57–58, land use outlines
-            // 60–61, transportation 63+, boundaries 203+.
-            int[] styleOrder =
+            int[] priorities =
             {
                 OmtDrawOrder.Landcover, OmtDrawOrder.Waterway, OmtDrawOrder.Water, OmtDrawOrder.ParkOutline,
                 OmtDrawOrder.AerowayLines, OmtDrawOrder.LanduseOutline, OmtDrawOrder.TransportationAreas,
                 OmtDrawOrder.Transportation, OmtDrawOrder.Boundary, OmtDrawOrder.Building,
             };
-            Assert.That(styleOrder, Is.Ordered.And.Unique);
+            Assert.That(priorities, Is.Ordered.And.Unique);
         }
 
         [Test]
@@ -220,7 +218,6 @@ namespace GeoFoundry.Tests.EditMode.OpenMapTiles
         [Test]
         public void StyleDefaults_AreValid()
         {
-            // Building the defaults parses every color of the transcribed style.
             Assert.That(OmtStyleDefaults.TransportationLines().Count, Is.GreaterThan(20));
             Assert.That(OmtStyleDefaults.LandcoverFills().Count, Is.GreaterThan(30));
             Assert.That(OmtLabelDefaults.Poi().Count, Is.GreaterThan(40));

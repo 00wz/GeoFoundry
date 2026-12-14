@@ -6,11 +6,10 @@ using UnityEngine;
 namespace GeoFoundry.OpenMapTiles
 {
     /// <summary>
-    /// Handler of the OpenMapTiles <c>waterway</c> layer: rivers, canals, streams, drains and ditches as ribbons sized
-    /// by <c>class</c>; <c>intermittent</c> waterways dashed (rivers and other classes with the style's two
-    /// patterns); tunnels (<c>brunnel=tunnel</c>) dashed from <see cref="OmtStyleDefaults.WaterwayTunnelMinZoom"/>;
-    /// bridges (aqueducts) in a separate mesh with a casing drawn above the roads, one width for all classes as in the
-    /// style; names along the lines.
+    /// Renders the OpenMapTiles <c>waterway</c> layer as named ribbons sized by <c>class</c>.
+    /// Intermittent rivers use a different dash pattern from other intermittent waterways.
+    /// Tunnel dashes start at <see cref="OmtStyleDefaults.WaterwayTunnelMinZoom"/>.
+    /// Aqueducts share one width and draw above roads in a separate mesh with a casing.
     /// </summary>
     [CreateAssetMenu(menuName = "GeoFoundry/Layers/OpenMapTiles/Waterway", fileName = "OmtWaterway")]
     public sealed class OmtWaterwayHandler : OmtLayerHandler

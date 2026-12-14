@@ -7,10 +7,8 @@ using UnityEngine;
 namespace GeoFoundry.OpenMapTiles
 {
     /// <summary>
-    /// Icon atlas of the OpenMapTiles labels: a texture with the icons of the style (POI, peaks, aerodromes, place
-    /// markers, road shields, oneway arrows) and a JSON index of their pixel rectangles, as produced by
-    /// <c>Tools~/omt-icons/build_atlas.py</c>. Icons are looked up by name, e.g. <c>restaurant</c>, <c>peak</c>,
-    /// <c>road_motorway</c>.
+    /// Texture and JSON index for label icons, road shields and direction arrows.
+    /// Rules look up pixel rectangles by name, such as <c>restaurant</c>, <c>peak</c> or <c>road_motorway</c>.
     /// </summary>
     /// <remarks>
     /// Index format: <c>{"width":W,"height":H,"icons":[{"name":"cafe","x":0,"y":0,"w":30,"h":30,"pixelRatio":2}]}</c>,

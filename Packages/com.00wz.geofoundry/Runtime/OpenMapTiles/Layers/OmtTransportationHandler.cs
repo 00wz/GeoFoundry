@@ -22,28 +22,27 @@ namespace GeoFoundry.OpenMapTiles
     /// forced casing: the rule's bridge casing or <see cref="_bridgeCasing"/>), each group ordered by <c>layer</c>;
     /// inside a group all casings are drawn first, then the fills by class importance, then overlays (rail hatching,
     /// construction dashes). <c>ramp=1</c> links are narrower and, except motorway links, start at
-    /// <see cref="_linkMinZoom"/> like the style's link layers; rail tracks with <c>service</c> siding, spur or yard
-    /// are faded. Optional, off by default (not in the style): narrower minor <c>service</c> roads (parking aisles,
-    /// driveways), tints of <c>surface=unpaved</c>, <c>access=no</c> and <c>toll=1</c>. <c>indoor</c> ways and ways
+    /// <see cref="_linkMinZoom"/>. Rail tracks with <c>service</c> siding, spur or yard are faded.
+    /// Optional settings narrow parking aisles and driveways or tint roads tagged <c>surface=unpaved</c>,
+    /// <c>access=no</c> or <c>toll=1</c>. These are off by default. <c>indoor</c> ways and ways
     /// on non-zero <c>level</c>s can be hidden. Oneway arrows (<c>oneway</c> = 1/-1; paths only 1) are optional
     /// icons along the lines.
     /// </para>
     /// <para>
-    /// Line widths follow <see cref="OmtLineWidthMode"/>: by default the real ground width only
-    /// (<see cref="OmtLineMesh.BuildRealWidthAsync"/>), optionally as in the style (<see cref="OmtLineMesh.BuildAsync"/>).
+    /// <see cref="OmtLineWidthMode.RealWorld"/> uses ground widths (<see cref="OmtLineMesh.BuildRealWidthAsync"/>).
+    /// <see cref="OmtLineWidthMode.Style"/> adds a minimum screen width and zoom fade (<see cref="OmtLineMesh.BuildAsync"/>).
     /// </para>
     /// <para>
-    /// Polygons (pedestrian areas, bridge decks, platforms, piers) are a separate fill mesh. Attributes without a
-    /// visual mapping in the style (<c>network</c>, <c>expressway</c>, <c>mtb_scale</c>, <c>foot</c>) are not used for
-    /// rendering.
+    /// Polygons (pedestrian areas, bridge decks, platforms, piers) use a separate fill mesh.
+    /// The handler ignores <c>network</c>, <c>expressway</c>, <c>mtb_scale</c> and <c>foot</c>.
     /// </para>
     /// </remarks>
     [CreateAssetMenu(menuName = "GeoFoundry/Layers/OpenMapTiles/Transportation", fileName = "OmtTransportation")]
     public sealed class OmtTransportationHandler : OmtLayerHandler
     {
-        [Tooltip("Real World: the real ground widths only (the rules' Real Width Meters, else Width Meters), drawn " +
-                 "with Real Width Material; rules with neither are not drawn. Style: widths as in the style (at least " +
-                 "a minimum in screen pixels, fade-in at the minimum zoom), drawn with Line Material.")]
+        [Tooltip("Real World uses Real Width Material and the ground width in Real Width Meters or Width Meters. " +
+                 "Lines with no ground width are skipped. Style uses Line Material, enforces a minimum width " +
+                 "in screen pixels and fades lines in at their minimum zoom.")]
         [SerializeField]
         private OmtLineWidthMode _widthMode = OmtLineWidthMode.RealWorld;
 
@@ -109,7 +108,7 @@ namespace GeoFoundry.OpenMapTiles
             if (_areaMaterial != null)
             {
                 var areaMods = new List<OmtModifier>();
-                // Areas inside tunnels are not drawn, like in the style.
+                // Skip areas inside tunnels.
                 areaMods.Add(OmtModifier.Create("brunnel", "tunnel", OmtModifierAction.Skip));
                 output.Add(await OmtBuild.FillsAsync(ctx, _areas, "class", "subclass", areaMods, "TransportationAreas"), _areaMaterial);
             }
@@ -121,7 +120,7 @@ namespace GeoFoundry.OpenMapTiles
 
             if (_text != null && _onewayArrows != null && _onewayArrows.Count > 0)
             {
-                // Roads and paths are two passes, as in the style: different spacing, and paths only for oneway=1.
+                // Paths use different arrow spacing and only show arrows for oneway=1.
                 var roads = new List<OmtModifier> { OmtModifier.Create("class", "path", OmtModifierAction.Skip) };
                 var notPath = OmtModifier.Create("class", "path", OmtModifierAction.Skip);
                 notPath.Negate = true;

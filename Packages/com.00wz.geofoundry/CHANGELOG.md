@@ -34,10 +34,9 @@ Initial release.
 - A complete set of handlers for the OpenMapTiles 3.16 schema (`GeoFoundry.OpenMapTiles` assembly, assets in
   `Samples~/Innsbruck/Presets/OpenMapTiles/`) covering all 16 layers: surfaces, waterways, roads and railways with casings, dashes,
   tunnels and bridges, boundaries, extruded buildings, and screen-space labels and icons (place, POI, house numbers,
-  street names and shields, water names, peaks, airports) styled after the official "OSM OpenMapTiles" style; any
-  other schema or layer is supported through custom `ILayerHandler`s.
+  street names and shields, water names, peaks, airports). Custom `ILayerHandler` implementations support other schemas.
 - Label rendering: runtime SDF glyph atlases (the engine's TextCore font engine, Noto Sans included; no
-  TextMeshPro resources needed), an icon atlas built from the style's icons, per-tile decluttering across label
+  TextMeshPro resources needed), a 275-icon atlas, per-tile decluttering across label
   layers over display-zoom tiers matched to the tile screen size (`OmtTileScreenSize`), and the
   `GeoFoundry/Label` shader (whole labels fade when their anchor is occluded, tested against the camera depth
   texture as in MapLibre, never cut by the ground or buildings; a per-pixel depth-buffer mode without the depth
@@ -48,7 +47,7 @@ Initial release.
   draw-item overload of `BuildSurfaceMeshAsync`, `GroundAnchors`.
 - OpenMapTiles lines with widths evaluated per frame at the camera's pixel size, as in MapLibre (`OmtLineWidth`,
   `GeoFoundry/OMT Line Lit`); the transportation lines by default at their real ground width only
-  (`OmtLineWidthMode.RealWorld`, `OmtLineRule.RealWidthMeters` for lines the style sizes in pixels).
+  (`OmtLineWidthMode.RealWorld`, with `OmtLineRule.RealWidthMeters` for pixel-based rules).
 - Floating origin based on a double-precision Mercator pivot.
 - `MapCameraRig` camera: orbit and free modes, desktop and touch input. Requires the Input System package;
   without it the camera assembly is skipped from compilation and the rest of the package still works.
@@ -57,8 +56,6 @@ Initial release.
 - `GeoFoundryBootstrapper` and `GeoFoundryConfig` for setting up a map in a scene; a tile debug overlay and a state
   snapshot for a custom HUD.
 - Web builds: Burst jobs on WASM threads, a build validator, a menu for allowing HTTP.
-- The defaults of the OpenMapTiles handlers audited against the 3.16 schema and the style
-  (`Documentation~/omt-schema-audit.md`).
 - OpenMapTiles buildings fade their heights and colors in from the zoom 13 blocks (`GeoFoundry/OMT Building Lit`).
 - Public geometry building blocks for custom handlers' jobs: `NativeGroundProjector`, `NativeTriangleMath`,
   `NativeMvtPolygonHelpers`, `NativeMvtLineHelpers`, `NativePolygonTriangulator`, `MeshPacking`.

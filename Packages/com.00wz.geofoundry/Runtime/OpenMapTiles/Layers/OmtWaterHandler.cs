@@ -7,7 +7,7 @@ namespace GeoFoundry.OpenMapTiles
     /// <summary>How a handler renders features with <c>brunnel=tunnel</c>.</summary>
     public enum OmtTunnelMode
     {
-        /// <summary>Not drawn (the style's default for water).</summary>
+        /// <summary>Hide tunnel features.</summary>
         Hide,
         /// <summary>Drawn with a color faded toward white.</summary>
         Dim,

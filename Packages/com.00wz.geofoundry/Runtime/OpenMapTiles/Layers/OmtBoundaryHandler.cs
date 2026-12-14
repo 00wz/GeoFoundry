@@ -6,10 +6,9 @@ namespace GeoFoundry.OpenMapTiles
 {
     /// <summary>
     /// Handler of the OpenMapTiles <c>boundary</c> layer: administrative boundaries styled by <c>admin_level</c>, with
-    /// <c>disputed</c> borders dashed and recolored, <c>maritime</c> borders below country level hidden (as in the
-    /// style; maritime country borders are drawn like land borders), a worldview filter on <c>claimed_by</c>, and the
-    /// outlines of <c>class=aboriginal_lands</c> polygons. Country names on either side of a border
-    /// (<c>adm0_l</c>/<c>adm0_r</c>) are not drawn: the <c>place</c> layer labels countries.
+    /// dashed, recolored <c>disputed</c> borders. By default, only country borders are drawn at sea.
+    /// The handler filters by <c>claimed_by</c> and outlines <c>class=aboriginal_lands</c> polygons.
+    /// Country labels come from the <c>place</c> layer. The handler ignores <c>adm0_l</c> and <c>adm0_r</c>.
     /// </summary>
     [CreateAssetMenu(menuName = "GeoFoundry/Layers/OpenMapTiles/Boundary", fileName = "OmtBoundary")]
     public sealed class OmtBoundaryHandler : OmtLayerHandler
@@ -28,7 +27,7 @@ namespace GeoFoundry.OpenMapTiles
 
         [SerializeField] private Vector2 _disputedDash = new Vector2(4, 3);
 
-        [Tooltip("Hides maritime borders below country level (maritime=1, admin_level other than 2), as the style does.")]
+        [Tooltip("Hide maritime borders below country level (maritime=1, admin_level other than 2).")]
         [SerializeField] private bool _hideMaritime = true;
 
         [Tooltip("ISO 3166-1 alpha-2 code of the worldview. Lines carrying claimed_by are claims of one country: with an " +

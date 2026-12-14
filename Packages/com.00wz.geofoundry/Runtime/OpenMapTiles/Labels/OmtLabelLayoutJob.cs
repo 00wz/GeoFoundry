@@ -166,8 +166,7 @@ namespace GeoFoundry.OpenMapTiles
                 float4 box = RotatedBox(layout.Box, cand.Angle) + new float4(-Padding, -Padding, Padding, Padding);
                 bool overlap = (req.Flags & OmtLabelFlags.AllowOverlap) != 0;
 
-                // A label is only tested (and only blocks others) on the tiers where it can be visible: below its
-                // style's min zoom it is faded out anyway and must not take space from visible labels.
+                // A label below its minimum zoom is invisible and must not block other labels.
                 float styleMinZoom = math.max(rule.MinZoom, req.MinZoom);
                 int styleTier = math.clamp((int)math.ceil(styleMinZoom - TileZoom - 1e-4f), FirstTier, LastTier);
                 int floorTier = math.max(cand.MinTier, styleTier);

@@ -10,7 +10,7 @@ namespace GeoFoundry.OpenMapTiles
     /// Fill style of the polygons matching <see cref="Class"/>/<see cref="Subclass"/> (empty matches any value).
     /// Rules are matched in list order and the first match wins, so put specific rules (with a subclass) before
     /// generic ones. A rule below its <see cref="MinZoom"/> does not match, so a later, more generic rule can cover
-    /// the lower zooms (as the style's medium scale land cover does below its detailed layers).
+    /// the lower zooms.
     /// </summary>
     [Serializable]
     public sealed class OmtFillRule
@@ -68,8 +68,7 @@ namespace GeoFoundry.OpenMapTiles
         [Tooltip("Minimum width in screen pixels at the camera's zoom, so the line stays visible from afar.")]
         [Min(0)] public float MinWidthPixels = 1f;
 
-        [Tooltip("Real ground width in meters of the Real World width mode (transportation), for lines the style " +
-                 "sizes in screen pixels; 0 uses Width Meters.")]
+        [Tooltip("Ground width in meters for transportation lines in Real World mode. Set to 0 to use Width Meters.")]
         [Min(0)] public float RealWidthMeters;
 
         [Tooltip("Dash pattern in multiples of the line width (dash, gap); zero means a solid line.")]
