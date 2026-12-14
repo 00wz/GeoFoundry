@@ -35,10 +35,9 @@ It includes its own editable presets and data. The steps below configure a map f
 Package Manager → **+** → **Add package from git URL**:
 
 ```
-https://github.com/00wz/GeoFoundry.git?path=/Packages/com.00wz.geofoundry#v0.1.0
+https://github.com/00wz/GeoFoundry.git?path=/Packages/com.00wz.geofoundry
 ```
 
-`#v0.1.0` pins the version. A local copy of the package can be added with **Add package from disk** → `package.json`.
 Dependencies (Burst, Collections, Mathematics, URP — versions are listed in `package.json`) are installed automatically.
 
 ### 2. Allow HTTP (if your data URLs use http://)

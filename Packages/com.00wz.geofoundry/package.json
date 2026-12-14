@@ -1,6 +1,6 @@
 {
   "name": "com.00wz.geofoundry",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "displayName": "GeoFoundry",
   "description": "Builds 3D maps from MVT vector tiles and Terrarium DEM elevation with URP, Burst and the Job System, including WebGL. The tile schema is defined by layer handlers; the built-in ones target OpenMapTiles.",
   "unity": "6000.4",

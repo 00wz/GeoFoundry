@@ -35,16 +35,16 @@ handlers. Heavy computation runs on Burst and the Job System, including in WebGL
 Package Manager → **+** → **Add package from git URL**, then paste:
 
 ```
-https://github.com/00wz/GeoFoundry.git?path=/Packages/com.00wz.geofoundry#v0.1.0
+https://github.com/00wz/GeoFoundry.git?path=/Packages/com.00wz.geofoundry
 ```
 
 Or add this line to your project's `Packages/manifest.json`:
 
 ```json
-"com.00wz.geofoundry": "https://github.com/00wz/GeoFoundry.git?path=/Packages/com.00wz.geofoundry#v0.1.0"
+"com.00wz.geofoundry": "https://github.com/00wz/GeoFoundry.git?path=/Packages/com.00wz.geofoundry"
 ```
 
-`#v0.1.0` pins the version; without it you get the latest state of the main branch.
+Unity uses the latest commit on the default branch when first resolving this URL.
 
 ## Requirements
 
