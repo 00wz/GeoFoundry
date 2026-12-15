@@ -1,5 +1,4 @@
 using System.Collections;
-using System.Diagnostics;
 using System.Threading;
 using NUnit.Framework;
 using GeoFoundry.Core;
@@ -17,11 +16,10 @@ namespace GeoFoundry.Tests.PlayMode.Core
     /// </summary>
     public sealed class JobHandleAwaitTests
     {
-        /// <summary>Gate of <see cref="GatedReadJob"/>: 0 is closed, 1 is open.</summary>
-        private static int s_gate;
+        private static readonly ManualResetEventSlim Gate = new ManualResetEventSlim();
 
         /// <summary>
-        /// Not Burst-compiled: reads the static gate field. Waits at most <see cref="GateTimeoutMs"/>, so if the
+        /// Uses a managed wait outside Burst. Waits at most <see cref="GateTimeoutMs"/>, so if the
         /// main thread unexpectedly picks up the job, the test fails instead of hanging the Editor.
         /// </summary>
         private struct GatedReadJob : IJob
@@ -31,8 +29,7 @@ namespace GeoFoundry.Tests.PlayMode.Core
 
             public void Execute()
             {
-                var timer = Stopwatch.StartNew();
-                while (Volatile.Read(ref s_gate) == 0 && timer.ElapsedMilliseconds < GateTimeoutMs) Thread.Yield();
+                Gate.Wait(GateTimeoutMs);
                 Result[0] = Borrowed[0];
             }
         }
@@ -44,7 +41,7 @@ namespace GeoFoundry.Tests.PlayMode.Core
         {
             if (JobsUtility.JobWorkerCount == 0) Assert.Ignore("Requires at least one Job System worker thread.");
 
-            Volatile.Write(ref s_gate, 0);
+            Gate.Reset();
             var borrowed = new NativeArray<float>(1, Allocator.Persistent);
             var result = new NativeArray<float>(1, Allocator.Persistent);
             var handle = new GatedReadJob { Borrowed = borrowed, Result = result }.Schedule();
@@ -58,7 +55,7 @@ namespace GeoFoundry.Tests.PlayMode.Core
                 Assert.That(wait.GetAwaiter().IsCompleted, Is.False,
                     "cancellation must not return while the job is reading the borrowed array");
 
-                Volatile.Write(ref s_gate, 1);
+                Gate.Set();
                 for (int i = 0; i < 60 && !wait.GetAwaiter().IsCompleted; i++) yield return null;
                 Assert.That(wait.GetAwaiter().IsCompleted, Is.True, "the job did not complete in time");
                 Assert.That(wait.GetAwaiter().GetResult(), Is.False, "cancelled wait returns false");
@@ -66,8 +63,9 @@ namespace GeoFoundry.Tests.PlayMode.Core
             }
             finally
             {
-                Volatile.Write(ref s_gate, 1);
+                Gate.Set();
                 handle.Complete();
+                Gate.Reset();
                 if (borrowed.IsCreated) borrowed.Dispose();
                 result.Dispose();
             }

@@ -22,8 +22,8 @@ namespace GeoFoundry.Tests.PlayMode.OpenMapTiles
     /// </summary>
     public sealed class OmtPresetHandlerTests
     {
-        static SamplePresetAssets _presets;
-        static string Presets => _presets.Root + "/";
+        private SamplePresetAssets _presets;
+        private string Presets => _presets.Root + "/";
         [OneTimeSetUp] public void ImportSamplePresets() => _presets = new SamplePresetAssets();
         [OneTimeTearDown] public void DeleteTestPresets() => _presets?.Dispose();
         private static readonly TileCoord Coord = new TileCoord(14, 9903, 5145);
@@ -167,10 +167,10 @@ namespace GeoFoundry.Tests.PlayMode.OpenMapTiles
 
         // ---- helpers --------------------------------------------------------
 
-        private static IEnumerator RunHandler(string asset, OmtTestTile tile, int expectMeshes, int expectSubmeshesAtLeast = 0) =>
+        private IEnumerator RunHandler(string asset, OmtTestTile tile, int expectMeshes, int expectSubmeshesAtLeast = 0) =>
             OmtTestTile.Run(ct => RunOnce(asset, tile, expectMeshes, expectSubmeshesAtLeast, ct));
 
-        private static async Awaitable RunEmpty(string asset, OmtTestTile tileBuilder, CancellationToken ct)
+        private async Awaitable RunEmpty(string asset, OmtTestTile tileBuilder, CancellationToken ct)
         {
             var handler = AssetDatabase.LoadAssetAtPath<OmtLayerHandler>(Presets + asset + ".asset");
             Assert.That(handler, Is.Not.Null, $"preset {asset} loads");
@@ -193,7 +193,7 @@ namespace GeoFoundry.Tests.PlayMode.OpenMapTiles
             }
         }
 
-        private static async Awaitable RunOnce(string asset, OmtTestTile tileBuilder, int expectMeshes,
+        private async Awaitable RunOnce(string asset, OmtTestTile tileBuilder, int expectMeshes,
             int expectSubmeshesAtLeast, CancellationToken ct)
         {
             var handler = AssetDatabase.LoadAssetAtPath<OmtLayerHandler>(Presets + asset + ".asset");

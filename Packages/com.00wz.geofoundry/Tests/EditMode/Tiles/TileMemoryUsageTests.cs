@@ -22,6 +22,8 @@ namespace GeoFoundry.Tests.EditMode.Tiles
 
         /// <summary>4 vertices × (12 B position in stream 0 + 12 B normal in stream 1) + 6 UInt32 indices.</summary>
         private const long TestMeshBytes = 4 * 12 + 4 * 12 + 6 * 4;
+        // SetSubMesh computes bounds from the position stream.
+        private static readonly Vector3[] Quad = { Vector3.zero, Vector3.right, new Vector3(1, 1, 0), Vector3.up };
 
         private readonly List<UnityEngine.Object> _created = new();
 
@@ -45,6 +47,7 @@ namespace GeoFoundry.Tests.EditMode.Tiles
             mesh.SetVertexBufferParams(4,
                 new VertexAttributeDescriptor(VertexAttribute.Position, VertexAttributeFormat.Float32, 3, 0),
                 new VertexAttributeDescriptor(VertexAttribute.Normal, VertexAttributeFormat.Float32, 3, 1));
+            mesh.SetVertexBufferData(Quad, 0, 0, Quad.Length);
             mesh.SetIndexBufferParams(6, IndexFormat.UInt32);
             mesh.SetIndexBufferData(new[] { 0, 1, 2, 0, 2, 3 }, 0, 0, 6);
             mesh.subMeshCount = 1;
@@ -89,6 +92,7 @@ namespace GeoFoundry.Tests.EditMode.Tiles
         {
             var mesh = Track(new Mesh());
             mesh.SetVertexBufferParams(4, new VertexAttributeDescriptor(VertexAttribute.Position, VertexAttributeFormat.Float32, 3, 0));
+            mesh.SetVertexBufferData(Quad, 0, 0, Quad.Length);
             mesh.SetIndexBufferParams(6, IndexFormat.UInt16);
             mesh.SetIndexBufferData(new ushort[] { 0, 1, 2, 0, 2, 3 }, 0, 0, 6);
             mesh.subMeshCount = 1;

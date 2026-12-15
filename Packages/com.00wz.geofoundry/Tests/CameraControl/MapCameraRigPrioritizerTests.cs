@@ -5,6 +5,7 @@ using GeoFoundry.Core.TileSelection;
 using Unity.Mathematics;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace GeoFoundry.Tests.CameraControl
 {
@@ -47,6 +48,8 @@ namespace GeoFoundry.Tests.CameraControl
         private MapCameraRig _rig;
         private FakeFallback _fallback;
         private MapCameraRigPrioritizer _prioritizer;
+        private Mouse _testMouse;
+        private Keyboard _testKeyboard;
 
         [SetUp]
         public void SetUp()
@@ -63,6 +66,10 @@ namespace GeoFoundry.Tests.CameraControl
         public void TearDown()
         {
             if (_go != null) Object.DestroyImmediate(_go);
+            if (_testMouse != null) InputSystem.RemoveDevice(_testMouse);
+            if (_testKeyboard != null) InputSystem.RemoveDevice(_testKeyboard);
+            _testMouse = null;
+            _testKeyboard = null;
         }
 
         /// <summary>Makes the rig drive the camera in Ground mode with the orbit target at <see cref="Target"/>.</summary>
@@ -119,9 +126,11 @@ namespace GeoFoundry.Tests.CameraControl
         [Test]
         public void FreeMode_PrioritiesAreFallbacks()
         {
+            if (Mouse.current == null) _testMouse = InputSystem.AddDevice<Mouse>();
+            if (Keyboard.current == null) _testKeyboard = InputSystem.AddDevice<Keyboard>();
             InitializeRig();
             _rig.SetMode(CameraMode.Free);
-            Assume.That(_rig.Mode, Is.EqualTo(CameraMode.Free), "Free mode is unavailable without a mouse and keyboard");
+            Assert.That(_rig.Mode, Is.EqualTo(CameraMode.Free));
 
             _prioritizer.BeginFrame();
 

@@ -6,6 +6,7 @@
         "UnityEditor.TestRunner",
         "GeoFoundry.Core",
         "GeoFoundry.CameraControl",
+        "Unity.InputSystem",
         "Unity.Mathematics"
     ],
     "includePlatforms": [

@@ -8,9 +8,12 @@ namespace GeoFoundry.Tests.EditMode.Tiles
     /// <summary>Tests <see cref="TileDebugSummary"/>: aggregates over a snapshot of tile states.</summary>
     public sealed class TileDebugSummaryTests
     {
-        private static int _next;
+        private int _next;
 
-        private static TileDebugInfo Tile(
+        [SetUp]
+        public void ResetTileIndex() => _next = 0;
+
+        private TileDebugInfo Tile(
             TileResidency residency, TileBudgetVerdict verdict,
             bool rendered = false, bool loadRequested = false, long gpu = 0, long heap = 0) =>
             new TileDebugInfo(new TileCoord(10, _next++, 0), residency, verdict, rendered, loadRequested,

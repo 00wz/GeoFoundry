@@ -1,11 +1,13 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using GeoFoundry.Core.Coordinates;
 using GeoFoundry.TileIO.Sources;
 using NUnit.Framework;
 using Unity.Collections;
+using UnityEditor;
 using UnityEngine;
 
 namespace GeoFoundry.Tests.EditMode
@@ -39,6 +41,27 @@ namespace GeoFoundry.Tests.EditMode
             Assert.That(config, Does.Contain("GeoFoundry/Innsbruck/dem.pmtiles"));
             Assert.That(config, Does.Contain("DemTileSizePixels: 128"));
             Assert.That(config, Does.Not.Contain("192.168."), "No development endpoint should ship in a sample");
+        }
+
+        [Test]
+        public void Sample_ReferencesResolveWithoutAnImportedCopy()
+        {
+            // Samples~ is hidden from the AssetDatabase. An old import in Assets can mask broken GUIDs.
+            var files = Directory.GetFiles(Sample, "*", SearchOption.AllDirectories);
+            var sampleGuids = files.Where(p => !p.EndsWith(".meta")).Select(GuidOf).ToHashSet();
+            foreach (string file in files.Where(p => p.EndsWith(".unity") || p.EndsWith(".asset")
+                || p.EndsWith(".mat") || p.EndsWith(".prefab")))
+            {
+                foreach (Match match in Regex.Matches(File.ReadAllText(file), @"guid: ([0-9a-f]{32})"))
+                {
+                    string guid = match.Groups[1].Value;
+                    if (sampleGuids.Contains(guid) || guid.StartsWith("0000000000000000"))
+                        continue;
+
+                    Assert.That(AssetDatabase.GUIDToAssetPath(guid), Does.StartWith("Packages/"),
+                        $"{file} references {guid} outside the sample and installed packages");
+                }
+            }
         }
 
         [Test]
