@@ -714,8 +714,8 @@ namespace GeoFoundry.Tests.EditMode.OpenMapTiles
         }
 
         /// <summary>
-        /// Draped layers must be depth-tested against the terrain and must not write depth: the terrain hides them
-        /// behind hills, and the render queue only orders coplanar layers. ZTest Always would paint them over hills.
+        /// Color passes use a bias to draw over coplanar terrain. Depth prepasses must preserve the depth
+        /// sampled by labels, including when SSAO requests a normals texture.
         /// </summary>
         [Test]
         public void DrapedShaders_AreDepthTestedAgainstTheTerrain()
@@ -730,10 +730,19 @@ namespace GeoFoundry.Tests.EditMode.OpenMapTiles
             {
                 var state = System.IO.File.ReadAllLines(path).Select(l => l.Trim()).ToArray();
                 Assert.That(state.Any(l => l.StartsWith("ZTest Always")), Is.False, path);
-                Assert.That(state.Any(l => l.StartsWith("ZTest LEqual")), Is.True, path);
-                Assert.That(state.Any(l => l.StartsWith("Offset -2, -1")), Is.True, path);
-                Assert.That(state.Count(l => l.StartsWith("ZWrite Off")), Is.GreaterThanOrEqualTo(2),
-                    path + " must not write depth in ForwardLit and GBuffer");
+                foreach (string pass in new[] { "ForwardLit", "GBuffer", "DepthOnly", "DepthNormals" })
+                {
+                    var commands = state.SkipWhile(l => l != $"Name \"{pass}\"")
+                        .TakeWhile(l => l != "HLSLPROGRAM").ToArray();
+                    string context = $"{path} ({pass})";
+                    bool colorPass = pass == "ForwardLit" || pass == "GBuffer";
+                    Assert.That(commands.Any(l => l.StartsWith("ZTest LEqual")), Is.True, context);
+                    Assert.That(commands.Any(l => l.StartsWith(colorPass ? "ZWrite Off" : "ZWrite On")), Is.True, context);
+                    if (colorPass)
+                        Assert.That(commands.Any(l => l.StartsWith("Offset -2, -1")), Is.True, context);
+                    else
+                        Assert.That(commands.Any(l => l.StartsWith("Offset ")), Is.False, context);
+                }
             }
         }
 

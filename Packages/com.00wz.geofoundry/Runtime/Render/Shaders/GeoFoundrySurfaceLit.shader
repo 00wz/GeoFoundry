@@ -25,9 +25,8 @@
 // Buildings and other opaque geometry use "GeoFoundry/Building Lit" (offset 0, resulting queue 2000) and
 // render after the surfaces, on top of them.
 //
-// ZWrite is OFF: the depth buffer keeps the terrain depth (the layers are coplanar), which is also what later
-// transparent objects need. The DepthOnly and DepthNormals passes still write depth with the same offset, for the
-// depth texture and SSAO.
+// Only the color passes use a depth bias. DepthOnly and DepthNormals can supply the camera depth texture
+// used for label occlusion. A slope-dependent offset there makes distant labels flicker as the camera moves.
 // ============================================================================
 Shader "GeoFoundry/Surface Lit"
 {
@@ -379,10 +378,9 @@ Shader "GeoFoundry/Surface Lit"
 
             // -------------------------------------
             // Render State Commands
-            // GeoFoundry: same offset as ForwardLit, so the depth texture sees the layer over the coplanar terrain.
+            // Keep camera depth unbiased for label occlusion.
             ZWrite On
             ZTest LEqual
-            Offset -2, -1
             ColorMask R
             Cull[_Cull]
 
@@ -426,10 +424,9 @@ Shader "GeoFoundry/Surface Lit"
 
             // -------------------------------------
             // Render State Commands
-            // GeoFoundry: same offset as ForwardLit, so the normals texture sees the layer over the coplanar terrain.
+            // Keep camera depth unbiased for label occlusion.
             ZWrite On
             ZTest LEqual
-            Offset -2, -1
             Cull[_Cull]
 
             HLSLPROGRAM

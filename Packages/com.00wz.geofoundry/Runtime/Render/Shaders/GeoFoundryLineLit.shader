@@ -346,10 +346,9 @@ Shader "GeoFoundry/Line Lit"
 
             // -------------------------------------
             // Render State Commands
-            // GeoFoundry: same offset as ForwardLit, so the depth texture sees the line over the coplanar terrain.
+            // Keep camera depth unbiased for label occlusion.
             ZWrite On
             ZTest LEqual
-            Offset -2, -1
             ColorMask R
             Cull[_Cull]
 
@@ -393,10 +392,9 @@ Shader "GeoFoundry/Line Lit"
 
             // -------------------------------------
             // Render State Commands
-            // GeoFoundry: same offset as ForwardLit, so the normals texture sees the line over the coplanar terrain.
+            // Keep camera depth unbiased for label occlusion.
             ZWrite On
             ZTest LEqual
-            Offset -2, -1
             Cull[_Cull]
 
             HLSLPROGRAM
