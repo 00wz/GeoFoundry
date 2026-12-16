@@ -30,7 +30,6 @@ Material:
     m_Ints: []
     m_Floats:
     - _DepthPull: 60
-    - _FadeRange: 0.25
     - _LabelScale: 1
     - _Occlusion: 1
     m_Colors: []

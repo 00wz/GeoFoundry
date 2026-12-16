@@ -20,7 +20,8 @@ namespace GeoFoundry.OpenMapTiles
         public static float MetersPerPixel(double zoom) => (float)(WorldSizeMeters / (TilePixels * math.pow(2.0, zoom)));
 
         /// <summary>
-        /// Returns the label declutter tiers (see <see cref="OmtLabelLayoutJob"/>) covering the tile shown between
+        /// Legacy helper for custom styles. Built-in labels no longer use screen-size predictions.
+        /// Returns the range of display tiers covering a tile shown between
         /// <c>tileScreenSizePixels / 2</c> and <c>tileScreenSizePixels</c> pixels wide: tier <c>t</c> is the tile
         /// <c>512 · 2^t</c> pixels wide. The first tier has one tier of margin, because under a tilted camera the far
         /// side of a tile appears smaller than the tile selection estimates from its closest point.

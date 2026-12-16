@@ -147,7 +147,7 @@ namespace GeoFoundry.Tests.PlayMode.OpenMapTiles
             lineRequest.Spacing = 1000f; // longer than the line: one label in the middle
             requests[4] = lineRequest;
 
-            RunLayout(tile, requests, firstTier: 0, lastTier: 5, (positions, vertices, indices, subMeshes) =>
+            RunLayout(tile, requests, overzoomLevels: 5, (positions, vertices, indices, subMeshes) =>
             {
                 Assert.That(positions.Length, Is.EqualTo(3 * QuadsPerLabel * 4), "labels 0, 1 and the line label");
                 Assert.That(subMeshes.Length, Is.EqualTo(1));
@@ -155,8 +155,8 @@ namespace GeoFoundry.Tests.PlayMode.OpenMapTiles
                 Assert.That(indices.Length, Is.EqualTo(3 * QuadsPerLabel * 6));
 
                 const int vPerLabel = QuadsPerLabel * 4;
-                Assert.That(vertices[0].Uv1.z, Is.EqualTo(14f), "the first label shows from the tile zoom");
-                Assert.That(vertices[vPerLabel].Uv1.z, Is.GreaterThan(14f), "the overlapping label appears at a deeper zoom");
+                Assert.That(vertices[0].Uv1.z, Is.Zero, "base tier is not camera gated");
+                Assert.That(vertices[vPerLabel].Uv1.z, Is.Positive.And.LessThan(OmtZoom.MetersPerPixel(14)), "the overlapping label appears closer");
                 Assert.That(vertices[2 * vPerLabel].Uv2.w, Is.EqualTo(1f), "line labels rotate along the line (kept upright)");
                 Assert.That(math.length(vertices[2 * vPerLabel].Uv2.xyz), Is.EqualTo(1f).Within(1e-3f));
                 Assert.That(positions[0].y, Is.EqualTo(2f).Within(1e-4f), "anchors are lifted above flat ground");
@@ -164,28 +164,45 @@ namespace GeoFoundry.Tests.PlayMode.OpenMapTiles
         }
 
         [Test]
-        public void LabelLayout_NegativeTiers_ShowLabelsBelowTheTileZoom()
+        public void LabelLayout_NormalTileHasOneGridAndNoCameraLimits()
         {
-            using var tile = new OmtTestTile("place")
-                .Point(2000, 2000)        // 0: placed from the first tier
-                .Point(2040, 2000)        // 1: overlaps 0 down to tier 2
-                .Point(1000, 1000)        // 2: isolated, with a minimum zoom of 15
-                .Build();
-
+            using var tile = new OmtTestTile("place").Point(1000, 1000).Point(1040, 1000)
+                .Line(new[] { new int2(1000, 3000), new int2(1150, 3000) }).Build();
             var requests = new NativeArray<OmtLabelRequest>(3, Allocator.TempJob);
-            for (int i = 0; i < 3; i++) requests[i] = OmtLabelRequest.Create(i, OmtLabelKind.Point, 0, Text, i);
-            var late = requests[2];
-            late.MinZoom = 15f;
-            requests[2] = late;
-
-            RunLayout(tile, requests, firstTier: -3, lastTier: 4, (positions, vertices, indices, subMeshes) =>
+            for (int i = 0; i < 3; i++)
+                requests[i] = OmtLabelRequest.Create(i, i == 2 ? OmtLabelKind.Line : OmtLabelKind.Point, 0, Text, i);
+            RunLayout(tile, requests, 0, (_, vertices, _, _) =>
             {
-                const int vPerLabel = QuadsPerLabel * 4;
-                Assert.That(positions.Length, Is.EqualTo(3 * vPerLabel));
-                Assert.That(vertices[0].Uv1.z, Is.EqualTo(11f), "tier -3: shown from three zooms below the tile zoom");
-                Assert.That(vertices[vPerLabel].Uv1.z, Is.GreaterThan(11f).And.LessThanOrEqualTo(18f),
-                    "the overlapping label appears deeper, within the tiers");
-                Assert.That(vertices[2 * vPerLabel].Uv1.z, Is.EqualTo(15f), "the request's minimum zoom still applies");
+                Assert.That(vertices.Length, Is.EqualTo(QuadsPerLabel * 4), "overlap and short line rejected");
+                Assert.That(vertices[0].Uv1.zw, Is.EqualTo(float2.zero));
+            });
+        }
+
+        [Test]
+        public void LabelLayout_RespectsStyleBoundsAndDoesNotReserveExpiredTiers()
+        {
+            using var tile = new OmtTestTile("place").Point(1000, 1000).Point(1000, 1000).Point(3000, 1000).Build();
+            var requests = new NativeArray<OmtLabelRequest>(3, Allocator.TempJob);
+            for (int i = 0; i < 3; i++) requests[i] = OmtLabelRequest.Create(i, OmtLabelKind.Point, i, Text, i);
+            WithLayout(tile, requests, 5, job =>
+            {
+                using var occupancy = new NativeParallelMultiHashMap<int, float4>(64, Allocator.TempJob);
+                job.Occupancy = occupancy;
+                var early = job.Rules[0];
+                var late = early;
+                early.MaxZoom = 15f;
+                job.Rules[0] = early;
+                late.MinZoom = 15f;
+                job.Rules[1] = late;
+                late.MinZoom = 15.25f;
+                job.Rules[2] = late;
+                job.Run();
+                var vertices = job.Vertices;
+                const int stride = QuadsPerLabel * 4;
+                Assert.That(vertices.Length, Is.EqualTo(3 * stride));
+                Assert.That(vertices[0].Uv1.w, Is.EqualTo(OmtZoom.MetersPerPixel(15)));
+                Assert.That(vertices[stride].Uv1.z, Is.EqualTo(OmtZoom.MetersPerPixel(15)));
+                Assert.That(vertices[2 * stride].Uv1.z, Is.EqualTo(OmtZoom.MetersPerPixel(15.25)));
             });
         }
 
@@ -200,14 +217,14 @@ namespace GeoFoundry.Tests.PlayMode.OpenMapTiles
             var request = new[] { OmtLabelRequest.Create(0, OmtLabelKind.Point, 0, Text, 0) };
             try
             {
-                WithLayout(tile, new NativeArray<OmtLabelRequest>(request, Allocator.TempJob), 0, 0, a =>
+                WithLayout(tile, new NativeArray<OmtLabelRequest>(request, Allocator.TempJob), 0, a =>
                 {
-                    WithLayout(tile, new NativeArray<OmtLabelRequest>(request, Allocator.TempJob), 0, 0, b =>
+                    WithLayout(tile, new NativeArray<OmtLabelRequest>(request, Allocator.TempJob), 0, b =>
                     {
-                        var first = settings.ScheduleLayout(rootA.transform, a);
+                        var first = settings.Runtime.Placement.Schedule(rootA.transform, a);
                         try
                         {
-                            var second = settings.ScheduleLayout(sameTile ? rootA.transform : rootB.transform, b);
+                            var second = settings.Runtime.Placement.Schedule(sameTile ? rootA.transform : rootB.transform, b);
                             // Tear down the owner with both jobs scheduled. Each layout's outputs are still ours.
                             Object.DestroyImmediate(settings);
                             second.Complete();
@@ -237,11 +254,11 @@ namespace GeoFoundry.Tests.PlayMode.OpenMapTiles
         /// <paramref name="requests"/>.
         /// </summary>
         private static void RunLayout(GeoFoundry.Core.Mvt.NativeMvtTile tile, NativeArray<OmtLabelRequest> requests,
-            int firstTier, int lastTier,
+            int overzoomLevels,
             System.Action<NativeList<float3>, NativeList<OmtLabelVertex>, NativeList<int>, NativeList<int3>> check)
         {
             using var occupancy = new NativeParallelMultiHashMap<int, float4>(64, Allocator.TempJob);
-            WithLayout(tile, requests, firstTier, lastTier, job =>
+            WithLayout(tile, requests, overzoomLevels, job =>
             {
                 job.Occupancy = occupancy;
                 job.Run();
@@ -250,10 +267,10 @@ namespace GeoFoundry.Tests.PlayMode.OpenMapTiles
         }
 
         private static void WithLayout(GeoFoundry.Core.Mvt.NativeMvtTile tile, NativeArray<OmtLabelRequest> requests,
-            int firstTier, int lastTier, System.Action<OmtLabelLayoutJob> run)
+            int overzoomLevels, System.Action<OmtLabelLayoutJob> run)
         {
             using var ground = new FlatGroundGridProvider();
-            var rules = new NativeArray<OmtLabelRuleData>(1, Allocator.TempJob);
+            var rules = new NativeArray<OmtLabelRuleData>(3, Allocator.TempJob);
             rules[0] = new OmtLabelRuleData
             {
                 Size = 12f, Color = new Color32(0, 0, 0, 255), HaloWidth = 1f, MaxWidth = 8f, MinZoom = 0f, MaxZoom = 24f,
@@ -283,8 +300,8 @@ namespace GeoFoundry.Tests.PlayMode.OpenMapTiles
                     Requests = requests, Rules = rules, Glyphs = glyphs, Metrics = metrics, Icons = icons,
                     GeomTypes = layer.FeatureGeomTypesSlice, FeatureRingRange = layer.FeatureRingRangeSlice,
                     Rings = layer.Rings, RingPoints = layer.RingPoints, Coord = Coord, Extent = layer.Extent,
-                    Grid = GroundTestUtils.FlatGrid(ground, Coord), LocalFrame = Frame, Lift = 2f, TileZoom = 14f,
-                    FirstTier = firstTier, LastTier = lastTier, Padding = 2f,
+                    Grid = GroundTestUtils.FlatGrid(ground, Coord), LocalFrame = Frame, Lift = 2f,
+                    OverzoomLevels = overzoomLevels, Padding = 2f,
                     Positions = positions, Vertices = vertices, Colors = colors,
                     Indices = indices, SubMeshes = subMeshes, Bounds = bounds, Occupy = true,
                 });

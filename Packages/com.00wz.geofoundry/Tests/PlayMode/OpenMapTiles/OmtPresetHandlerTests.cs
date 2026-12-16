@@ -7,6 +7,7 @@ using GeoFoundry.Core.Handlers;
 using GeoFoundry.Core.Mvt;
 using GeoFoundry.Ground;
 using GeoFoundry.OpenMapTiles;
+using GeoFoundry.Render.Layers;
 using GeoFoundry.Tests.PlayMode.Geometry;
 using NUnit.Framework;
 using Unity.Mathematics;
@@ -39,7 +40,7 @@ namespace GeoFoundry.Tests.PlayMode.OpenMapTiles
                 .Line(Road, ("class", "rail"), ("brunnel", "bridge"))
                 .Line(Road, ("class", "minor"), ("brunnel", "tunnel"))
                 .Polygon(Block, ("class", "path"), ("subclass", "pedestrian")),
-            expectMeshes: 3);
+            expectMeshes: 3, expectSubmeshesAtLeast: 1);
 
         [UnityTest]
         public IEnumerator Landcover_BuildsFillsAndOutlines() => RunHandler("OmtLandcover",
@@ -49,24 +50,21 @@ namespace GeoFoundry.Tests.PlayMode.OpenMapTiles
             expectMeshes: 2);
 
         [Test]
-        public void TextSettings_DeclutterLabelsForTheTileScreenSize()
+        public void TextSettings_ProvideOverzoomAndTimeTransitions()
         {
             var settings = AssetDatabase.LoadAssetAtPath<OmtTextSettings>(Presets + "OmtTextSettings.asset");
-            Assert.That(settings, Is.Not.Null);
-            Assert.That(settings.TileScreenSize, Is.Not.Null);
-            Assert.That(settings.TileScreenSize.MaxPixels, Is.GreaterThanOrEqualTo(1f));
-            var tiers = OmtZoom.LabelTierRange(settings.TileScreenSize.MaxPixels);
-            Assert.That(tiers.x, Is.LessThanOrEqualTo(tiers.y));
+            Assert.That(settings.OverzoomLevels, Is.GreaterThanOrEqualTo(3), "allow house numbers at Z17");
+            Assert.That(settings.FadeSeconds, Is.Positive);
+            Assert.That(settings.TextMaterial.HasProperty("_FadeRange"), Is.False);
         }
 
         [Test]
-        public void Presets_ShareOneTileScreenSize()
+        public void Buildings_StillUseConfiguredTileScreenSize()
         {
-            var settings = AssetDatabase.LoadAssetAtPath<OmtTextSettings>(Presets + "OmtTextSettings.asset");
             var building = AssetDatabase.LoadAssetAtPath<OmtBuildingHandler>(Presets + "OmtBuilding.asset");
-            var shared = new SerializedObject(building).FindProperty("_tileScreenSize").objectReferenceValue;
-            Assert.That(shared, Is.Not.Null);
-            Assert.That(shared, Is.SameAs(settings.TileScreenSize), "labels and buildings must use the same value");
+            using var serialized = new SerializedObject(building);
+            var size = (OmtTileScreenSize)serialized.FindProperty("_tileScreenSize").objectReferenceValue;
+            Assert.That(size.MaxPixels, Is.GreaterThanOrEqualTo(1f));
         }
 
         [Test]
@@ -141,14 +139,14 @@ namespace GeoFoundry.Tests.PlayMode.OpenMapTiles
             await RunOnce("OmtWater", new OmtTestTile("water").Polygon(Block, ("class", "lake")), 1, 0, ct);
             await RunOnce("OmtWaterway", new OmtTestTile("waterway")
                 .Line(Road, ("class", "river"), ("name", "Moskva"))
-                .Line(Road, ("class", "canal"), ("brunnel", "bridge")), 3, 0, ct);
+                .Line(Road, ("class", "canal"), ("brunnel", "bridge")), 3, 1, ct);
             // Fill and outline; park names end at zoom 12, below the labels' zooms on this z14 tile.
             await RunOnce("OmtPark", new OmtTestTile("park")
                 .Polygon(Block, ("class", "national_park"))
                 .Point(1000, 1000, ("class", "national_park"), ("name", "Losiny Ostrov"), ("rank", 1)), 2, 0, ct);
             await RunOnce("OmtAeroway", new OmtTestTile("aeroway")
                 .Polygon(Block, ("class", "aerodrome"))
-                .Line(Road, ("class", "runway"), ("ref", "06/24")), 3, 0, ct);
+                .Line(Road, ("class", "runway"), ("ref", "06/24")), 3, 1, ct);
             await RunOnce("OmtLanduse", new OmtTestTile("landuse").Polygon(Block, ("class", "residential")), 2, 0, ct);
         });
 
@@ -165,7 +163,76 @@ namespace GeoFoundry.Tests.PlayMode.OpenMapTiles
                 .Line(Road, ("class", "lake"), ("name", "Lake line")), 1, 1, ct);
         });
 
-        // ---- helpers --------------------------------------------------------
+        [UnityTest]
+        public IEnumerator Labels_ReverseFromCurrentOpacity_AndFinishAfterEviction() => OmtTestTile.Run(async ct =>
+        {
+            var settings = AssetDatabase.LoadAssetAtPath<OmtTextSettings>(Presets + "OmtTextSettings.asset");
+            var handler = AssetDatabase.LoadAssetAtPath<OmtLayerHandler>(Presets + "OmtPlace.asset");
+            var map = new GameObject("Map");
+            var root = new GameObject("Tile");
+            root.transform.SetParent(map.transform, false);
+            using var tile = new OmtTestTile("place").Point(2048, 2048, ("class", "town"), ("name", "Town"), ("rank", 1)).Build();
+            using var ground = new FlatGroundGridProvider();
+            LabelMeshInstance labels = null;
+            try
+            {
+                var grid = GroundTestUtils.FlatGrid(ground, Coord);
+                var grids = new TileGroundGrids(grid, default, default, default, default, default, default, default, default);
+                var ctx = new LayerLoadContext(tile.GetLayer(0), Coord, root.transform, new MercatorPivot(Coord.CenterMeters()), grids, ct);
+                labels = (LabelMeshInstance)await handler.OnLayerLoadedAsync(ctx);
+                var renderer = labels.Map;
+                var otherRoot = new GameObject("Another tile");
+                otherRoot.transform.SetParent(map.transform, false);
+                using var live = await handler.OnLayerLoadedAsync(new LayerLoadContext(tile.GetLayer(0), Coord,
+                    otherRoot.transform, Frame, grids, ct));
+                var batch = labels.Batch;
+                Assert.That(renderer.DrawingCount, Is.Zero, "preloaded meshes stay out of the frame loop");
+                labels.OnOriginShifted(Frame);
+                labels.OnActiveChanged(false);
+                batch.Advance(1f, 1f);
+                Assert.That(batch.Phase, Is.Zero, "preloaded tile");
+                labels.OnActiveChanged(true);
+                batch.Advance(0.5f, 1f);
+                Assert.That(batch.Phase, Is.EqualTo(0.5f));
+                root.SetActive(false);
+                labels.OnActiveChanged(false);
+                batch.Advance(0.25f, 1f);
+                Assert.That(batch.Phase, Is.EqualTo(0.25f));
+                labels.OnActiveChanged(true);
+                labels.OnActiveChanged(false);
+                labels.OnActiveChanged(true);
+                batch.Advance(0.25f, 1f);
+                Assert.That(batch.Phase, Is.EqualTo(0.5f));
+                batch.Advance(0f, 0f);
+                Assert.That(batch.Phase, Is.EqualTo(1f), "zero duration");
+
+                labels.OnActiveChanged(false);
+                labels.Dispose();
+                labels.Dispose();
+                Object.DestroyImmediate(root);
+                Assert.That(renderer.RetiredBytes, Is.EqualTo(batch.Bytes).And.Positive);
+                live.OnOriginShifted(new MercatorPivot(Coord.CenterMeters() - new double2(10, 20)));
+                Assert.That(renderer.DrawingCount, Is.EqualTo(1), "reversals never duplicate the batch");
+                labels.OnOriginShifted(Frame);
+                labels.OnActiveChanged(true);
+                Assert.That(labels.Batch, Is.Null);
+                Assert.That(renderer.Position(batch), Is.EqualTo(new Vector3(10, 0, 20)), "retired mesh follows the map pivot");
+                renderer.Render(settings.FadeSeconds / 2f);
+                Assert.That(batch.Phase, Is.EqualTo(0.5f).Within(1e-5f));
+                Assert.That(batch.Mesh, Is.Not.Null);
+                renderer.Render(settings.FadeSeconds);
+                Assert.That(batch.Mesh, Is.Null);
+                Assert.That(renderer.RetiredBytes, Is.Zero);
+                Assert.That(renderer.DrawingCount, Is.Zero);
+                live.Dispose(); // Never active.
+                Assert.That(renderer.Empty, Is.True);
+            }
+            finally
+            {
+                labels?.Dispose();
+                Object.DestroyImmediate(map);
+            }
+        });
 
         private IEnumerator RunHandler(string asset, OmtTestTile tile, int expectMeshes, int expectSubmeshesAtLeast = 0) =>
             OmtTestTile.Run(ct => RunOnce(asset, tile, expectMeshes, expectSubmeshesAtLeast, ct));
@@ -212,7 +279,11 @@ namespace GeoFoundry.Tests.PlayMode.OpenMapTiles
 
                 Assert.That(instance, Is.Not.Null, $"{asset} builds content");
                 var renderers = root.GetComponentsInChildren<MeshRenderer>();
-                Assert.That(renderers.Length, Is.EqualTo(expectMeshes), $"{asset} mesh count");
+                var labels = (instance is CompositeLayerInstance composite ? composite.First : instance) as LabelMeshInstance;
+                var batch = labels?.Batch;
+                bool expectLabels = expectSubmeshesAtLeast > 0;
+                Assert.That(labels != null, Is.EqualTo(expectLabels), $"{asset} submits labels without a renderer");
+                Assert.That(renderers.Length, Is.EqualTo(expectMeshes - (expectLabels ? 1 : 0)), $"{asset} geometry count");
                 foreach (var r in renderers)
                 {
                     var mesh = r.GetComponent<MeshFilter>().sharedMesh;
@@ -220,11 +291,17 @@ namespace GeoFoundry.Tests.PlayMode.OpenMapTiles
                     Assert.That(r.sharedMaterials.Length, Is.EqualTo(mesh.subMeshCount), r.name);
                     foreach (var m in r.sharedMaterials) Assert.That(m, Is.Not.Null, r.name);
                 }
-                if (expectSubmeshesAtLeast > 0)
+                if (labels != null)
                 {
-                    int max = 0;
-                    foreach (var r in renderers) max = Mathf.Max(max, r.GetComponent<MeshFilter>().sharedMesh.subMeshCount);
-                    Assert.That(max, Is.GreaterThanOrEqualTo(expectSubmeshesAtLeast), $"{asset}: icon and glyph submeshes");
+                    Assert.That(batch.Mesh.vertexCount, Is.GreaterThan(0));
+                    Assert.That(batch.Mesh.isReadable, Is.False);
+                    Assert.That(batch.Mesh.subMeshCount, Is.GreaterThanOrEqualTo(Mathf.Max(1, expectSubmeshesAtLeast)));
+                    Assert.That(batch.Materials.Length, Is.EqualTo(batch.Mesh.subMeshCount));
+                    foreach (var material in batch.Materials) Assert.That(material.HasProperty("_LabelPhase"), Is.True);
+                    var memory = GeoFoundry.Core.MeshMemory.Measure(batch.Mesh);
+                    foreach (var r in renderers) memory += GeoFoundry.Core.MeshMemory.Measure(r.GetComponent<MeshFilter>().sharedMesh);
+                    Assert.That(instance.MemoryUsage, Is.EqualTo(memory), "ordinary and label meshes counted exactly once");
+                    if (renderers.Length == 0) Assert.That(root.transform.childCount, Is.Zero);
                 }
                 Assert.That(instance.MemoryUsage.Equals(GeoFoundry.Core.TileMemoryUsage.Zero), Is.False, "memory is accounted");
             }

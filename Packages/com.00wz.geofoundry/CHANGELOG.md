@@ -5,6 +5,15 @@ All notable changes to this package are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Labels now use a reversible timed transition on actual tile activation. `GeoFoundry.Render.Layers.LabelRenderer`
+  and the `GeoFoundry/Label` shader can be used without OpenMapTiles. Matching samples compensate for alpha blending.
+- Label rules evaluate `[MinZoom, MaxZoom)` at tile Z, with finer detail thresholds only on the last source level.
+  `OmtTextSettings.TileScreenSize` and the material's zoom fade range are no longer used. The building fade is unchanged.
+
 ## [1.0.0] - 2026-12-14
 
 ### Added

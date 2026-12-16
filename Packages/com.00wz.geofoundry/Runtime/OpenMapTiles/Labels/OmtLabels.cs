@@ -21,10 +21,14 @@ namespace GeoFoundry.OpenMapTiles
         public NativeHashMap<FixedString64Bytes, int> IconIds;
         public NativeList<OmtLabelRequest> Requests;
         private readonly bool _ownsIcons;
+        internal readonly OmtTextRuntime Runtime;
+        internal readonly int OverzoomLevels;
 
-        public OmtLabelInputs(OmtTextSettings settings, IReadOnlyList<OmtLabelRule> rules)
+        public OmtLabelInputs(OmtTextSettings settings, IReadOnlyList<OmtLabelRule> rules, int tileZoom)
         {
-            Rules = OmtLabelRules.ToNative(rules, settings.Scale, Allocator.Persistent);
+            Runtime = settings.Runtime;
+            OverzoomLevels = tileZoom >= settings.SourceMaxZoom ? settings.OverzoomLevels : 0;
+            Rules = OmtLabelRules.ToNative(rules, settings.Scale, tileZoom, OverzoomLevels, Allocator.Persistent);
             NameKeys = OmtRules.ToNative(settings.NameKeys, Allocator.Persistent);
             if (settings.CanRenderIcons)
             {
@@ -63,11 +67,6 @@ namespace GeoFoundry.OpenMapTiles
         }
     }
 
-    /// <summary>
-    /// Label pipeline shared by the label-producing handlers: after the handler's request job, collects the glyphs,
-    /// fills the atlases (main thread), runs <see cref="OmtLabelLayoutJob"/> and assembles one mesh with a submesh
-    /// per texture (icons, glyph atlases) rendered by the <c>GeoFoundry/Label</c> shader.
-    /// </summary>
     /// <summary>One request pass of a label build: its rules and the configuration of the general request job.</summary>
     internal sealed class OmtLabelPass
     {
@@ -84,6 +83,11 @@ namespace GeoFoundry.OpenMapTiles
         }
     }
 
+    /// <summary>
+    /// Label pipeline shared by the label-producing handlers: after the handler's request job, collects the glyphs,
+    /// fills the atlases (main thread), runs <see cref="OmtLabelLayoutJob"/> and assembles one mesh with a submesh
+    /// per texture (icons, glyph atlases) rendered by the <c>GeoFoundry/Label</c> shader.
+    /// </summary>
     internal static class OmtLabels
     {
         /// <summary>
@@ -102,7 +106,7 @@ namespace GeoFoundry.OpenMapTiles
             if (allRules.Count == 0) return;
 
             var disposables = new List<IDisposable>();
-            using var inputs = new OmtLabelInputs(settings, allRules);
+            using var inputs = new OmtLabelInputs(settings, allRules, ctx.TileCoord.Z);
             try
             {
                 JobHandle handle = default;
@@ -137,7 +141,8 @@ namespace GeoFoundry.OpenMapTiles
             LayerLoadContext ctx, OmtTextSettings settings, OmtLabelInputs inputs, JobHandle requestJob,
             OmtTileOutput output, string name, bool occupy = true)
         {
-            if (!await requestJob.WaitNonBlockingAsync(ctx.Ct) || inputs.Requests.Length == 0) return;
+            var runtime = inputs.Runtime;
+            if (!await requestJob.WaitNonBlockingAsync(ctx.Ct) || runtime.Disposed || inputs.Requests.Length == 0) return;
 
             var keys = new NativeHashSet<int>(256, Allocator.Persistent);
             NativeHashMap<int, OmtGlyphInfo> glyphs = default;
@@ -155,10 +160,10 @@ namespace GeoFoundry.OpenMapTiles
                 if (settings.CanRenderText)
                 {
                     var collect = new OmtCollectGlyphsJob { Requests = requests, Rules = inputs.Rules, Keys = keys };
-                    if (!await collect.Schedule().WaitNonBlockingAsync(ctx.Ct)) return;
+                    if (!await collect.Schedule().WaitNonBlockingAsync(ctx.Ct) || runtime.Disposed) return;
                 }
 
-                var cache = settings.CanRenderText ? settings.Glyphs : null;
+                var cache = settings.CanRenderText ? runtime.Glyphs : null;
                 glyphs = cache != null ? cache.Prepare(keys, Allocator.Persistent)
                     : new NativeHashMap<int, OmtGlyphInfo>(1, Allocator.Persistent);
                 metrics = cache != null ? cache.CreateMetrics(Allocator.Persistent)
@@ -167,8 +172,6 @@ namespace GeoFoundry.OpenMapTiles
                 if (settings.CanRenderIcons) icons = settings.Icons.Infos;
                 else icons = emptyIcons = new NativeArray<OmtIconInfo>(0, Allocator.Persistent);
 
-                int z = ctx.TileCoord.Z;
-                int2 tiers = OmtZoom.LabelTierRange(OmtTileScreenSize.PixelsOf(settings.TileScreenSize));
                 var layout = new OmtLabelLayoutJob
                 {
                     Requests = requests,
@@ -185,11 +188,7 @@ namespace GeoFoundry.OpenMapTiles
                     Grid = ctx.Grids.Center,
                     LocalFrame = ctx.LocalFrame,
                     Lift = settings.AnchorLift,
-                    TileZoom = z,
-                    FirstTier = tiers.x,
-                    // Tiles of the source's maximum zoom are viewed much closer: declutter them down to the deepest
-                    // display zoom, SourceMaxZoom + OverzoomLevels.
-                    LastTier = z >= settings.SourceMaxZoom ? math.max(tiers.y, settings.OverzoomLevels) : tiers.y,
+                    OverzoomLevels = inputs.OverzoomLevels,
                     Padding = settings.CollisionPadding,
                     Occupy = occupy,
                     Positions = positions,
@@ -199,14 +198,14 @@ namespace GeoFoundry.OpenMapTiles
                     SubMeshes = subMeshes,
                     Bounds = bounds,
                 };
-                var layoutHandle = settings.ScheduleLayout(ctx.TileRoot, layout);
-                if (!await layoutHandle.WaitNonBlockingAsync(ctx.Ct) || positions.Length == 0) return;
+                var layoutHandle = runtime.Placement.Schedule(ctx.TileRoot, layout);
+                if (!await layoutHandle.WaitNonBlockingAsync(ctx.Ct) || runtime.Disposed || positions.Length == 0) return;
 
                 var materials = new List<Material>(subMeshes.Length);
                 var kept = new List<int3>(subMeshes.Length);
                 foreach (var sm in subMeshes)
                 {
-                    var material = settings.GetSlotMaterial(sm.x);
+                    var material = runtime.GetSlotMaterial(sm.x);
                     if (material == null) continue;
                     materials.Add(material);
                     kept.Add(sm);
@@ -215,7 +214,16 @@ namespace GeoFoundry.OpenMapTiles
 
                 var mesh = BuildMesh(positions, vertices, colors, indices, kept, bounds, ctx.TileCoord.SizeMeters());
                 mesh.name = $"{name}_{ctx.TileCoord}";
-                output.Add(mesh, materials.ToArray());
+                try
+                {
+                    output.AddInstance(runtime.Renderer.Register(ctx.TileRoot.parent, ctx.TileCoord, mesh, materials.ToArray()));
+                }
+                catch
+                {
+                    if (Application.isPlaying) UnityEngine.Object.Destroy(mesh);
+                    else UnityEngine.Object.DestroyImmediate(mesh);
+                    throw;
+                }
             }
             finally
             {
@@ -234,7 +242,7 @@ namespace GeoFoundry.OpenMapTiles
 
         /// <summary>
         /// Assembles the label mesh in three vertex streams (within the 4-stream limit of WebGL): stream 0 Position =
-        /// anchor; stream 1 TexCoord0 = (uv, mode, halo px), TexCoord1 = (offset px, min zoom, max zoom), TexCoord2 =
+        /// anchor; stream 1 TexCoord0 = (uv, mode, halo px), TexCoord1 = (offset px, show/hide meters per pixel), TexCoord2 =
         /// (tangent, rotation mode); stream 2 Color = text color, TexCoord3 = halo color. 32-bit indices, one submesh
         /// per kept texture slot. Bounds are padded, since the quads expand in screen space.
         /// </summary>

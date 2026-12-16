@@ -3,9 +3,8 @@ using UnityEngine;
 namespace GeoFoundry.OpenMapTiles
 {
     /// <summary>
-    /// The maximum screen size of a tile, shared by the OpenMapTiles handlers that depend on the size at which tiles are
-    /// shown: <see cref="OmtTextSettings"/> (label declutter tiers, see <see cref="OmtZoom.LabelTierRange"/>) and
-    /// <see cref="OmtBuildingHandler"/> (the start of the building fade, see <see cref="OmtZoom.TileShownFromZoom"/>).
+    /// The maximum screen size used by <see cref="OmtBuildingHandler"/> to set the start of the building fade
+    /// (see <see cref="OmtZoom.TileShownFromZoom"/>). Label placement and transitions do not read this setting.
     /// </summary>
     /// <remarks>
     /// Handlers cannot query the tile selection, so the value must be kept equal to

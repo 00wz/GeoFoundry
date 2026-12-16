@@ -1,4 +1,3 @@
-using System;
 using GeoFoundry.Core.Handlers;
 using UnityEngine;
 
@@ -33,19 +32,13 @@ namespace GeoFoundry.OpenMapTiles
             try
             {
                 await BuildAsync(ctx, output);
+                return ctx.Ct.IsCancellationRequested ? null : output.CreateInstance();
             }
-            catch (Exception)
+            finally
             {
+                // On success CreateInstance has already transferred all ownership.
                 output.DestroyAll();
-                throw;
             }
-
-            if (ctx.Ct.IsCancellationRequested)
-            {
-                output.DestroyAll();
-                return null;
-            }
-            return output.CreateInstance();
         }
 
         /// <summary>

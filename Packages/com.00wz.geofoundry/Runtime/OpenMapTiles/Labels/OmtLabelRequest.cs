@@ -59,9 +59,6 @@ namespace GeoFoundry.OpenMapTiles
         /// order of the features in the tile. So tiles of different zooms resolve equal-priority collisions alike.
         /// </summary>
         public uint Key;
-        /// <summary>Display zoom range; combined with the rule's range.</summary>
-        public float MinZoom;
-        public float MaxZoom;
         /// <summary>Distance between repeated line labels in screen pixels (line labels only).</summary>
         public float Spacing;
         /// <summary>Text color override (alpha 0 = use the rule's color), e.g. a route colour.</summary>
@@ -77,8 +74,6 @@ namespace GeoFoundry.OpenMapTiles
                 Icon = -1,
                 Priority = priority,
                 Key = (uint)text.GetHashCode(),
-                MinZoom = 0f,
-                MaxZoom = 24f,
                 Spacing = 250f,
             };
     }
@@ -105,7 +100,7 @@ namespace GeoFoundry.OpenMapTiles
 
     /// <summary>
     /// Interleaved float attributes of a label vertex (mesh stream 1): TexCoord0 = (u, v, mode, halo px),
-    /// TexCoord1 = (offset px, min zoom, max zoom), TexCoord2 = (tangent, rotation mode).
+    /// TexCoord1 = (offset px, show/hide meters per pixel), TexCoord2 = (tangent, rotation mode).
     /// </summary>
     internal struct OmtLabelVertex
     {

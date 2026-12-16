@@ -1,10 +1,6 @@
 using System.Collections.Generic;
-using Unity.Collections;
-using Unity.Jobs;
-using Unity.Mathematics;
 using UnityEngine;
-using UnityEngine.Rendering;
-using UnityEngine.Rendering.Universal;
+using UnityEngine.Serialization;
 
 namespace GeoFoundry.OpenMapTiles
 {
@@ -60,6 +56,17 @@ namespace GeoFoundry.OpenMapTiles
         [Tooltip("Height of label anchors above the ground in meters.")]
         [SerializeField, Min(0)] private float _anchorLift = 3f;
 
+        [Header("Tile transitions")]
+        [Tooltip("Seconds for a full tile label transition in either direction. Zero switches instantly.")]
+        [FormerlySerializedAs("_fadeInSeconds")]
+        [SerializeField, Min(0)] private float _fadeSeconds = 0.2f;
+
+        [Tooltip("Extra GPU mesh budget per map in MiB for finishing fades after eviction. Zero skips post-eviction fades.")]
+        [SerializeField, Min(0)] private int _fadeOutBudgetMB = 4;
+
+        internal float FadeSeconds => _fadeSeconds;
+        internal long FadeOutBudgetBytes => _fadeOutBudgetMB * 1024L * 1024L;
+
         [Header("Placement")]
         [Tooltip("Maximum zoom of the vector tile source (14 for OpenMapTiles). Tiles of this zoom are viewed up close, " +
                  "so their labels are decluttered for several deeper display zooms.")]
@@ -71,41 +78,10 @@ namespace GeoFoundry.OpenMapTiles
         [Tooltip("Padding around labels in collision tests, in screen pixels.")]
         [SerializeField, Range(0, 16)] private float _collisionPadding = 2f;
 
-        [Tooltip("The maximum screen size of a tile: labels are decluttered for the range of sizes at which a tile is " +
-                 "shown. Without it 1024 pixels are assumed.")]
-        [SerializeField] private OmtTileScreenSize _tileScreenSize;
-
-        private OmtGlyphCache _glyphs;
-        private readonly List<Material> _textMaterials = new List<Material>();
-        private bool _publishesOcclusion;
-
-        /// <summary>
-        /// Name of the global shader property telling the <c>GeoFoundry/Label</c> shader whether the rendering camera has
-        /// the depth texture (1) or the labels fall back to the depth-buffer test (0).
-        /// </summary>
-        internal const string DepthOcclusionProperty = "_GeoFoundryDepthOcclusion";
-
-        private static readonly int DepthOcclusionId = Shader.PropertyToID(DepthOcclusionProperty);
-        private readonly Dictionary<Transform, TileOccupancy> _occupancy = new();
-
-        private sealed class TileOccupancy
-        {
-            private NativeParallelMultiHashMap<int, float4> _boxes = new(256, Allocator.Persistent);
-            private JobHandle _lastLayout;
-
-            public JobHandle Schedule(OmtLabelLayoutJob layout)
-            {
-                layout.Occupancy = _boxes;
-                _lastLayout = layout.Schedule(_lastLayout);
-                return _lastLayout;
-            }
-
-            public void Dispose()
-            {
-                _lastLayout.Complete();
-                _boxes.Dispose();
-            }
-        }
+        // Keep the 1.0 public accessor and references in existing assets. Neither placement nor drawing reads it.
+        [SerializeField, HideInInspector] private OmtTileScreenSize _tileScreenSize;
+        [System.Obsolete("Label placement and transitions no longer use tile screen size.")]
+        public OmtTileScreenSize TileScreenSize => _tileScreenSize;
 
         public IReadOnlyList<string> NameKeys => _nameKeys;
         public OmtIconAtlas Icons => _icons;
@@ -115,124 +91,27 @@ namespace GeoFoundry.OpenMapTiles
         public int OverzoomLevels => _overzoomLevels;
         public float CollisionPadding => _collisionPadding;
 
-        /// <summary>
-        /// Gets the maximum screen size of a tile, which sets the label declutter tiers (see
-        /// <see cref="OmtZoom.LabelTierRange"/>). With a value lower than
-        /// <c>GeoFoundryConfig.Lod.MaxTileScreenSizePixels</c> tiles show fewer labels than would fit; with a value more
-        /// than about twice as high, labels fade in only shortly before their tile is replaced (they flicker as the
-        /// camera approaches).
-        /// </summary>
-        public OmtTileScreenSize TileScreenSize => _tileScreenSize;
-
         /// <summary>Gets whether text can be rendered (a regular font and a text material are assigned).</summary>
         public bool CanRenderText => _regularFont != null && _textMaterial != null;
 
         /// <summary>Gets whether icons can be rendered.</summary>
         public bool CanRenderIcons => _icons != null && _icons.Texture != null && _iconMaterial != null;
 
-        internal OmtGlyphCache Glyphs
+        internal Material IconMaterial => _iconMaterial;
+        internal Material TextMaterial => _textMaterial;
+
+        internal OmtGlyphCache CreateGlyphCache() =>
+            new(_regularFont, _boldFont, _italicFont, _samplingSize, _padding, _atlasSize);
+
+        private OmtTextRuntime _runtime;
+        internal OmtTextRuntime Runtime => _runtime ??= new OmtTextRuntime(this);
+
+        // Do not release in OnValidate: loaded tiles still reference these atlases.
+        private void OnDisable()
         {
-            get
-            {
-                if (_glyphs == null && _regularFont != null)
-                    _glyphs = new OmtGlyphCache(_regularFont, _boldFont, _italicFont, _samplingSize, _padding, _atlasSize);
-                return _glyphs;
-            }
-        }
-
-        /// <summary>
-        /// Returns the material of a texture slot: slot 0 is the icon material, slot k ≥ 1 a runtime instance of the
-        /// text material bound to glyph atlas k - 1.
-        /// </summary>
-        internal Material GetSlotMaterial(int slot)
-        {
-            PublishOcclusion();
-            if (slot == 0) return _iconMaterial;
-            var glyphs = Glyphs;
-            if (glyphs == null || _textMaterial == null || slot - 1 >= glyphs.Textures.Count) return null;
-            while (_textMaterials.Count < slot) _textMaterials.Add(null);
-            var material = _textMaterials[slot - 1];
-            if (material == null)
-            {
-                material = new Material(_textMaterial) { name = $"{_textMaterial.name} (atlas {slot - 1})" };
-                material.mainTexture = glyphs.Textures[slot - 1];
-                material.hideFlags = HideFlags.DontSave;
-                _textMaterials[slot - 1] = material;
-            }
-            return material;
-        }
-
-        /// <summary>
-        /// Schedules collision checks and reservations in readiness order for this tile. The main thread
-        /// publishes the new dependency before any other handler can schedule its layout.
-        /// </summary>
-        internal JobHandle ScheduleLayout(Transform tileRoot, OmtLabelLayoutJob layout)
-        {
-            if (_occupancy.TryGetValue(tileRoot, out var existing)) return existing.Schedule(layout);
-
-            // A destroyed root compares equal to null; its key object stays usable for removal.
-            var stale = new List<Transform>();
-            foreach (var kv in _occupancy)
-                if (kv.Key == null) stale.Add(kv.Key);
-            foreach (var k in stale)
-            {
-                _occupancy[k].Dispose();
-                _occupancy.Remove(k);
-            }
-
-            var occupancy = new TileOccupancy();
-            _occupancy.Add(tileRoot, occupancy);
-            return occupancy.Schedule(layout);
-        }
-
-        // Not released in OnValidate: the atlases are referenced by the label meshes of loaded tiles.
-        private void OnDisable() => Release();
-
-        /// <summary>
-        /// Starts publishing <see cref="DepthOcclusionProperty"/> before each camera renders, once labels are built: the
-        /// shader cannot tell itself whether URP renders the depth texture for the camera.
-        /// </summary>
-        private void PublishOcclusion()
-        {
-            if (_publishesOcclusion) return;
-            RenderPipelineManager.beginCameraRendering += OnBeginCameraRendering;
-            _publishesOcclusion = true;
-        }
-
-        private static void OnBeginCameraRendering(ScriptableRenderContext context, Camera camera) =>
-            Shader.SetGlobalFloat(DepthOcclusionId, HasDepthTexture(camera) ? 1f : 0f);
-
-        /// <summary>
-        /// Returns whether URP renders the depth texture for <paramref name="camera"/>: its own setting (which defaults
-        /// to the pipeline asset's Depth Texture), the asset's setting for cameras without URP data, and always for the
-        /// Scene view.
-        /// </summary>
-        internal static bool HasDepthTexture(Camera camera)
-        {
-            if (camera.cameraType == CameraType.SceneView) return true;
-            if (camera.TryGetComponent<UniversalAdditionalCameraData>(out var data)) return data.requiresDepthTexture;
-            return GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset asset &&
-                   asset.supportsCameraDepthTexture;
-        }
-
-        private void Release()
-        {
-            if (_publishesOcclusion)
-            {
-                RenderPipelineManager.beginCameraRendering -= OnBeginCameraRendering;
-                _publishesOcclusion = false;
-            }
-            foreach (var m in _textMaterials)
-            {
-                if (m == null) continue;
-                if (Application.isPlaying) Destroy(m);
-                else DestroyImmediate(m);
-            }
-            _textMaterials.Clear();
-            _glyphs?.Dispose();
-            _glyphs = null;
-            foreach (var kv in _occupancy) kv.Value.Dispose();
-            _occupancy.Clear();
+            var runtime = _runtime;
+            _runtime = null;
+            runtime?.Dispose();
         }
     }
 }

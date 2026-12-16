@@ -6,11 +6,7 @@ using UnityEngine.Rendering;
 
 namespace GeoFoundry.OpenMapTiles
 {
-    /// <summary>
-    /// Collects the meshes a handler builds for one tile and turns them into a single scene hierarchy wrapped in a
-    /// <see cref="MeshHierarchyInstance"/>. Meshes are kept as plain objects until <see cref="CreateInstance"/>, so a
-    /// cancelled build only has to destroy them (<see cref="DestroyAll"/>) and leaves no GameObjects behind.
-    /// </summary>
+    /// <summary>Collects ordinary scene meshes and independent handler instances until a build succeeds.</summary>
     public sealed class OmtTileOutput
     {
         private readonly struct Entry
@@ -32,6 +28,8 @@ namespace GeoFoundry.OpenMapTiles
         private readonly LayerLoadContext _ctx;
         private readonly string _name;
         private readonly List<Entry> _entries = new List<Entry>(4);
+        private ILayerHandlerInstance _instance;
+        private int _instanceCount;
 
         internal OmtTileOutput(LayerLoadContext ctx, string name)
         {
@@ -40,7 +38,13 @@ namespace GeoFoundry.OpenMapTiles
         }
 
         /// <summary>Gets the number of meshes collected so far.</summary>
-        public int Count => _entries.Count;
+        public int Count => _entries.Count + _instanceCount;
+
+        internal void AddInstance(ILayerHandlerInstance instance)
+        {
+            _instance = _instance == null ? instance : new CompositeLayerInstance(_instance, instance);
+            ++_instanceCount;
+        }
 
         /// <summary>
         /// Adds a mesh rendered with one material. A null mesh is ignored; with a null material the mesh is
@@ -70,17 +74,37 @@ namespace GeoFoundry.OpenMapTiles
         {
             foreach (var e in _entries) Destroy(e.Mesh);
             _entries.Clear();
+            _instance?.Dispose();
+            _instance = null;
+            _instanceCount = 0;
         }
 
-        /// <summary>
-        /// Creates the tile hierarchy under <see cref="LayerLoadContext.TileRoot"/>: one child GameObject per mesh.
-        /// Returns <c>null</c> if nothing was collected.
-        /// </summary>
+        /// <summary>Transfers all collected meshes to one instance, or returns null for an empty layer.</summary>
         public ILayerHandlerInstance CreateInstance()
         {
-            if (_entries.Count == 0) return null;
+            if (_entries.Count > 0)
+            {
+                var root = new GameObject($"{_name}_{_ctx.TileCoord}");
+                try
+                {
+                    BuildHierarchy(root);
+                    AddInstance(new MeshHierarchyInstance(root));
+                }
+                catch
+                {
+                    Destroy(root);
+                    throw; // DestroyAll still owns every mesh.
+                }
+                _entries.Clear();
+            }
+            var instance = _instance;
+            _instance = null;
+            _instanceCount = 0;
+            return instance;
+        }
 
-            var root = new GameObject($"{_name}_{_ctx.TileCoord}");
+        private void BuildHierarchy(GameObject root)
+        {
             root.transform.SetParent(_ctx.TileRoot, worldPositionStays: false);
 
             foreach (var e in _entries)
@@ -96,8 +120,6 @@ namespace GeoFoundry.OpenMapTiles
                     for (int i = 0; i < e.Blocks.Length; i++)
                         if (e.Blocks[i] != null) renderer.SetPropertyBlock(e.Blocks[i], i);
             }
-            _entries.Clear();
-            return new MeshHierarchyInstance(root);
         }
 
         private static void Destroy(Object obj)

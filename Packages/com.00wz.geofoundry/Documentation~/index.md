@@ -159,10 +159,9 @@ Assign the copied `Omt*` handlers and `Terrain` to `GeoFoundryConfig.LayerHandle
 Regular/Bold/Italic are included), the name language preference (`name:en`, `name` by default; put e.g. `name:ru`
 first for Russian names), the label and icon materials and the icon atlas (`OmtIconAtlas`).
 
-`OmtTileScreenSize` is shared by `OmtTextSettings` and `OmtBuildingHandler`. Keep its `Max Pixels` equal to
-`GeoFoundryConfig.Lod.MaxTileScreenSizePixels`: handlers cannot query the tile selection,
-and label decluttering and the building fade depend on how large tiles appear on screen (see
-[Widths and zooms](#widths-and-zooms)).
+Keep `OmtTileScreenSize.MaxPixels` equal to `GeoFoundryConfig.Lod.MaxTileScreenSizePixels` for the building fade.
+Labels do not use that value. Set `OmtTextSettings.SourceMaxZoom` to the last vector tile zoom the map will load
+(14 for the sample), so the last tile can show additional detail when viewed up close.
 
 ### Attribution
 
@@ -212,8 +211,8 @@ handler, and a tile that builds no terrain fails rather than rendering a groundl
 
 ### Widths and zooms
 
-Scene units are Web Mercator meters. Style sizes are screen pixels, and zooms are display zooms (the MapLibre
-convention, where the world is `512 · 2^zoom` pixels wide).
+Scene units are Web Mercator meters. Style sizes are screen pixels. Display zoom follows the MapLibre
+convention, where the world is `512 · 2^zoom` pixels wide. Tile zoom is the integer Z of the loaded data.
 
 <a id="line-widths"></a>Line widths are evaluated by the `GeoFoundry/OMT Line Lit` shader every frame, as in MapLibre
 and Mapbox: a real ground width (converted to Mercator meters at the tile's latitude), but at least a minimum width in
@@ -237,13 +236,13 @@ afar. For pixel-based rules, `RealWidthMeters` supplies the ground width (2 m fo
 for ferries by default). Casings require a border width in meters. Select **Style** to use the pixel minimum
 and zoom fade with `GeoFoundry/OMT Line Lit` (preset material `OmtTransportation`).
 
-Labels are screen-space. The tile selection shows a tile of zoom `Z` while it is between `S / 2` and `S` pixels wide
-(`S` is `Lod.MaxTileScreenSizePixels`, mirrored in `OmtTileScreenSize.MaxPixels`), that is at display zooms
-`Z + log2(S / 1024)` to `Z + log2(S / 512)`. Labels are decluttered per tile on display-zoom tiers covering that
-range (plus one lower tier for the far side of tiles under a tilted camera), and, because OpenMapTiles tiles end at zoom 14 and are viewed much closer, down to
-`OmtTextSettings.SourceMaxZoom + OverzoomLevels` on tiles of that zoom: each label gets the zoom from which it does
-not collide with more important labels, and the `GeoFoundry/Label` shader fades it in from that zoom as the camera
-approaches.
+Label rules use tile zoom: `MinZoom` is inclusive and `MaxZoom` exclusive. At the source's maximum zoom,
+**Overzoom Levels** allows finer detail to appear as you zoom in. For example, house numbers in Z14 tiles
+appear at display zoom 17. Set **Overzoom Levels** to 0 to use tile zoom only.
+
+Labels fade when their tile is shown or hidden, not as the camera approaches a zoom threshold.
+In `OmtTextSettings`, **Fade Seconds** sets the duration in both directions (default 0.2 s; 0 switches instantly).
+**Fade Out Budget MB** limits the extra memory for labels fading out after tile eviction (default 4 MiB).
 
 Labels behind hills and buildings are hidden; the anchor is pulled toward the camera by the material's `Depth Pull`,
 so labels of POIs inside buildings stay visible. The label materials' `Occlusion` selects how:
@@ -256,7 +255,7 @@ so labels of POIs inside buildings stay visible. The label materials' `Occlusion
   cost, but under a tilted camera the ground or a building in front can cut off part of a label.
 
 The default rules account for the zoom at which each class first appears in OpenMapTiles 3.16.
-Labels fade in as the display zoom reaches their minimum. The schema's `rank` is local to each zoom's label grid
+The schema's `rank` is local to each zoom's label grid
 (the same POI may rank 1 at z13 and 5 at z14). Only global ranks up to 10 in `place` affect label order.
 Label text breaks ties consistently across zoom levels.
 
@@ -269,17 +268,11 @@ the blocks (`Default Height`, `Default Color`) as the camera approaches, startin
 
 ### Limitations
 
-- `OmtTileScreenSize.MaxPixels` is not synchronized with the LOD settings. If it is lower than
-  `Lod.MaxTileScreenSizePixels`, tiles show fewer labels than would fit; if it is more than about twice as high,
-  labels fade in only shortly before their tile is replaced (they flicker as the camera moves); the building fade starts
-  off the zoom at which the tiles switch. It is read when a tile is built: after changing both values at runtime, loaded
-  tiles keep the old values until they are unloaded.
+- The building fade reads `OmtTileScreenSize.MaxPixels` when the tile is built, not when LOD settings change.
 - Line ribbons resized by the shader follow the ground's tangent plane at each vertex, not the terrain between the
   vertices; on sharp terrain breaks far away the widened edge can be off by about a pixel. Distant lines thinner than
   a pixel are not widened (Mapbox's "dilute"); use MSAA or TAA against shimmering. Lines cast no shadows.
-- The schema sends different labels at different zooms by design (z14 carries far more POIs, short street names
-  and house numbers than z13), and tiles switch instantly: a label that exists on only one of two zoom levels appears
-  or disappears with its tile. There is no time-based cross-fade between tiles.
+- A name may briefly appear twice during a tile transition if its position differs between zoom levels.
 - Label layouts sharing the same text settings reserve space within each tile in scheduling order.
   When labels from different layers overlap, the layer ready to place its labels first can claim the space.
   House numbers check existing reservations and leave space available to subsequent layers.

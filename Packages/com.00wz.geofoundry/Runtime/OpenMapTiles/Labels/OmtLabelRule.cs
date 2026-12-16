@@ -33,8 +33,8 @@ namespace GeoFoundry.OpenMapTiles
 
     /// <summary>
     /// Label style of the features matching <see cref="Class"/>/<see cref="Subclass"/> (empty matches any value). Sizes
-    /// are screen pixels; zooms are display zooms (the zoom the map is viewed at, which can exceed the tile zoom when
-    /// the data's maximum zoom tiles are viewed up close). First match wins.
+    /// are screen pixels. The style range is tested at tile Z, with finer detail available through overzoom
+    /// on the last source level. First match wins, even when the matched rule is outside its range.
     /// </summary>
     [Serializable]
     public sealed class OmtLabelRule
@@ -76,10 +76,10 @@ namespace GeoFoundry.OpenMapTiles
         [Tooltip("Icon size multiplier.")]
         [Min(0)] public float IconScale = 1f;
 
-        [Tooltip("Minimum display zoom at which the label appears.")]
+        [Tooltip("First tile zoom, inclusive. Above the source maximum this is an overzoom detail threshold.")]
         [Range(0, 24)] public float MinZoom;
 
-        [Tooltip("Display zoom above which the label disappears.")]
+        [Tooltip("First zoom at which this style is excluded, including overzoom detail.")]
         [Range(0, 24)] public float MaxZoom = 24f;
 
         [Tooltip("Placement priority: lower values are placed first and win collisions.")]
@@ -170,7 +170,8 @@ namespace GeoFoundry.OpenMapTiles
 
     internal static class OmtLabelRules
     {
-        public static NativeArray<OmtLabelRuleData> ToNative(IReadOnlyList<OmtLabelRule> rules, float scale, Allocator allocator)
+        public static NativeArray<OmtLabelRuleData> ToNative(IReadOnlyList<OmtLabelRule> rules, float scale,
+            int tileZoom, int overzoomLevels, Allocator allocator)
         {
             int n = rules?.Count ?? 0;
             var result = new NativeArray<OmtLabelRuleData>(n, allocator);
@@ -198,7 +199,10 @@ namespace GeoFoundry.OpenMapTiles
                     MaxZoom = r.MaxZoom,
                     Priority = r.Priority,
                     MaxRank = r.MaxRank,
-                    Visible = r.Visible,
+                    // Keep the entry for first-match semantics, but skip text composition, glyph
+                    // rasterization and placement entirely when this tile cannot show it.
+                    Visible = r.Visible && r.MinZoom < r.MaxZoom && tileZoom < r.MaxZoom &&
+                              (tileZoom >= r.MinZoom || overzoomLevels > 0),
                 };
             }
             return result;

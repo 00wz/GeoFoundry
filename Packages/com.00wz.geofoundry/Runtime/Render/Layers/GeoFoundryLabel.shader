@@ -1,17 +1,16 @@
 // GeoFoundry — Label
 // ============================================================================
-// Screen-space map labels and icons of constant pixel size (OmtLabelLayoutJob / OmtLabels). Every vertex carries
+// Screen-space map labels and icons of constant pixel size. Every vertex carries
 // the label anchor as its position plus:
 //   TEXCOORD0 = (u, v, mode, halo width px)      mode 0: SDF glyph (alpha atlas), 1: RGBA icon
-//   TEXCOORD1 = (offset x px, offset y px, min zoom, max zoom)
+//   TEXCOORD1 = (offset x px, offset y px, show below/equal m per px, hide below/equal m per px; 0 disables)
 //   TEXCOORD2 = (tangent xyz, rotation)          rotation 0: screen-aligned, 1: along the tangent kept upright,
 //                                                2: along the tangent without flipping (arrows)
 //   COLOR     = text color (icons: white)
 //   TEXCOORD3 = halo color
 // The vertex shader projects the anchor, rotates the pixel offset to the tangent's screen direction if requested
-// and adds it in clip space. The display zoom at the anchor (from the camera distance and field of view, in the
-// MapLibre convention where the world is 512 * 2^zoom pixels wide and scene units are Web Mercator meters) fades
-// the label in at its min zoom and out at its max zoom, which is how decluttering tiers take effect.
+// and adds it in clip space. Tile activation drives a reversible phase, not a camera-derived opacity.
+// Only optional overzoom detail has a binary scale range, evaluated separately for each camera.
 // Labels also fade near the horizon based on the viewing angle at the anchor (0 degrees straight down).
 // Occlusion. Both modes use the anchor pulled toward the camera by _DepthPull, so labels of POIs inside buildings
 // stay visible:
@@ -20,7 +19,7 @@
 //     the quad is then drawn at the near plane, so the ground and buildings never cut it. The comparison is in device
 //     depth. Each tap is tolerated by the smaller of the two opposite depth steps, which is the continuous slope: a
 //     building on one side still fails that tap and fades the label, while a distant terrain slope does not chatter.
-//     Needs the Depth Texture of the URP asset; OmtTextSettings publishes per camera whether it is available
+//     Needs the Depth Texture of the URP asset; LabelRenderer publishes per camera whether it is available
 //     (_GeoFoundryDepthOcclusion).
 //   Depth Buffer (also the fallback without the depth texture, which is what web builds use): each pixel is tested
 //     against the hardware depth buffer. A tilted camera sees nearer ground toward the bottom of a screen-space
@@ -34,10 +33,10 @@ Shader "GeoFoundry/Label"
     Properties
     {
         [MainTexture] _MainTex("Atlas", 2D) = "white" {}
+        [HideInInspector] _LabelPhase("Tile Phase", Float) = 1
         _LabelScale("Size Multiplier", Range(0.25, 4)) = 1
         [Enum(Depth Buffer, 0, Depth Texture, 1)] _Occlusion("Occlusion", Float) = 1
         _DepthPull("Depth Pull (m)", Float) = 60
-        _FadeRange("Zoom Fade Range", Range(0.05, 1)) = 0.25
         _MaxViewAngle("Max View Angle from Down (°)", Range(1, 90)) = 85
         _ViewAngleFadeRange("View Angle Fade Range (°)", Range(0.1, 90)) = 5
     }
@@ -77,19 +76,16 @@ Shader "GeoFoundry/Label"
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _MainTex_ST;
+                float _LabelPhase;
                 float _LabelScale;
                 float _Occlusion;
                 float _DepthPull;
-                float _FadeRange;
                 float _MaxViewAngle;
                 float _ViewAngleFadeRange;
             CBUFFER_END
 
-            // Set per camera by OmtTextSettings: 1 if the camera depth texture is available.
+            // Set per camera by LabelRenderer: 1 if the camera depth texture is available.
             float _GeoFoundryDepthOcclusion;
-
-            #define WORLD_SIZE_METERS 40075016.685578488
-            #define TILE_PIXELS 512.0
 
             struct Attributes
             {
@@ -111,17 +107,13 @@ Shader "GeoFoundry/Label"
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
-            float DisplayZoom(float3 positionWS)
+            bool InDetailRange(float clipW, float2 range)
             {
-                float3 positionVS = TransformWorldToView(positionWS);
-                float screenHeight = _ScreenParams.y;
-                float mpp;
-                if (unity_OrthoParams.w > 0.5)
-                    mpp = 2.0 * unity_OrthoParams.y / screenHeight;
-                else
-                    // abs: the projection is flipped when rendering into a texture on some platforms.
-                    mpp = 2.0 * max(-positionVS.z, 1e-3) / (abs(UNITY_MATRIX_P._m11) * screenHeight);
-                return log2(WORLD_SIZE_METERS / (TILE_PIXELS * mpp));
+                if (all(range == 0.0)) return true;
+                float mpp = unity_OrthoParams.w > 0.5
+                    ? 2.0 * unity_OrthoParams.y / _ScreenParams.y
+                    : 2.0 * clipW / (abs(UNITY_MATRIX_P._m11) * _ScreenParams.y);
+                return (range.x == 0.0 || mpp <= range.x) && mpp > range.y;
             }
 
             float HorizonVisibility(float3 toCamera, float camDist)
@@ -232,18 +224,21 @@ Shader "GeoFoundry/Label"
                 float3 anchorWS = TransformObjectToWorld(input.positionOS);
                 float4 clip = TransformWorldToHClip(anchorWS);
 
+                if (clip.w <= 0.0 || !InDetailRange(clip.w, input.uv1.zw))
+                {
+                    output.positionCS = float4(0, 0, -2, 1);
+                    return output;
+                }
+
                 // The anchor pulled toward the camera, for the occlusion test.
                 float3 toCamera = GetCameraPositionWS() - anchorWS;
                 float camDist = length(toCamera);
                 float3 pulledWS = anchorWS + toCamera / max(camDist, 1e-3) * min(_DepthPull, camDist * 0.9);
 
-                // Zoom and horizon fade.
-                float zoom = DisplayZoom(anchorWS);
-                float fade = saturate((zoom - input.uv1.z) / _FadeRange) * saturate((input.uv1.w - zoom) / _FadeRange);
-                fade *= HorizonVisibility(toCamera, camDist);
+                float fade = HorizonVisibility(toCamera, camDist);
                 float4 pulledCS = TransformWorldToHClip(pulledWS);
                 bool depthTexture = _Occlusion > 0.5 && _GeoFoundryDepthOcclusion > 0.5;
-                if (depthTexture && fade > 0.0 && clip.w > 0.0 && pulledCS.w > 0.0)
+                if (depthTexture && fade > 0.0 && pulledCS.w > 0.0)
                     fade *= AnchorVisibility(clip, pulledCS.z / pulledCS.w);
 
                 // Pixel offset, optionally rotated to the screen direction of the tangent.
@@ -265,10 +260,10 @@ Shader "GeoFoundry/Label"
                 offset.y *= _ProjectionParams.x;
                 clip.xy += offset * (2.0 / _ScreenParams.xy) * clip.w;
 
-                // Behind the camera, faded out or occluded: collapse the vertex outside the clip volume. Otherwise
+                // Faded out or occluded: collapse the vertex outside the clip volume. Otherwise
                 // the quad is drawn at the near plane (occlusion already tested) or at the ground plane through the
                 // anchor (hardware depth test, no depth texture).
-                if (clip.w <= 0.0 || fade <= 0.0)
+                if (fade <= 0.0)
                     clip = float4(0, 0, -2, 1);
                 else if (depthTexture)
                     clip.z = UNITY_NEAR_CLIP_VALUE * 0.9999 * clip.w;
@@ -287,6 +282,16 @@ Shader "GeoFoundry/Label"
                 return output;
             }
 
+            // Straight-alpha blending of identical samples must reproduce the original coverage a.
+            // For complementary phases p,q set x=p*k and y=q*k. Solve x+y-x*y=a for the smaller
+            // root, rationalized to avoid cancellation. This also preserves translucent SDF edges.
+            float TransitionAlpha(float a)
+            {
+                float p = _LabelPhase;
+                if (p >= 1.0) return a;
+                return (2.0 * p * a) / (1.0 + sqrt(saturate(1.0 - 4.0 * p * (1.0 - p) * a)));
+            }
+
             half4 Frag(Varyings input) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
@@ -296,6 +301,7 @@ Shader "GeoFoundry/Label"
                 {
                     // Icon: the atlas is sRGB-imported, so the sample is already linear.
                     half4 c = tex * input.color;
+                    c.a = TransitionAlpha(c.a);
                     clip(c.a - 0.004);
                     return c;
                 }
@@ -308,10 +314,12 @@ Shader "GeoFoundry/Label"
                 float haloA = saturate(sd + input.uv.w * _LabelScale + 0.5) * (input.uv.w > 0.0 ? 1.0 : 0.0);
 
                 float a = fillA * input.color.a + haloA * input.halo.a * (1.0 - fillA * input.color.a);
-                clip(a - 0.004);
+                // Fade the composite, not its two layers: the halo must not show through the glyph.
+                float alpha = TransitionAlpha(a);
+                clip(alpha - 0.004);
                 half3 rgb = (input.color.rgb * fillA * input.color.a +
                              input.halo.rgb * haloA * input.halo.a * (1.0 - fillA * input.color.a)) / max(a, 1e-4);
-                return half4(rgb, a);
+                return half4(rgb, alpha);
             }
             ENDHLSL
         }

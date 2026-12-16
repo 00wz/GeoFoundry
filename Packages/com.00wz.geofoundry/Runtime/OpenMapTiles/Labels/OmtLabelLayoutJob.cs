@@ -21,13 +21,8 @@ namespace GeoFoundry.OpenMapTiles
     /// rotates them to follow the line on screen.
     /// </para>
     /// <para>
-    /// Decluttering is precomputed per tile on display-zoom tiers <see cref="FirstTier"/>..<see cref="LastTier"/>:
-    /// tier <c>t</c> is the tile viewed at zoom <c>TileZoom + t</c>, where the tile is <c>512 · 2^t</c> pixels wide
-    /// (negative tiers for tiles shown smaller than 512 pixels, see <see cref="OmtZoom.LabelTierRange"/>). Requests are
-    /// placed greedily in priority order; each label gets the lowest tier from which it collides with no
-    /// higher-priority label on any deeper tier, and that tier becomes its minimum display zoom, at which the shader
-    /// fades it in. So the labels match the size at which the tile is actually shown, and tiles of the source's maximum
-    /// zoom, which are viewed at much deeper zooms, show progressively more labels as the camera approaches.
+    /// A normal tile has a single 512 px placement grid. Only the source's final zoom has deeper grids:
+    /// candidates must fit from their first visible tier through the rest of their style range.
     /// The placed boxes go to <see cref="Occupancy"/>, shared by label layers of the tile. The settings chain
     /// layout jobs so each sees earlier reservations. Collisions across tile borders are not
     /// resolved.
@@ -56,11 +51,8 @@ namespace GeoFoundry.OpenMapTiles
         public MercatorPivot LocalFrame;
 
         public float Lift;
-        public float TileZoom;
-        /// <summary>The lowest declutter tier (relative to the tile zoom, may be negative).</summary>
-        public int FirstTier;
-        /// <summary>The highest declutter tier; labels placed on it stay visible at deeper zooms.</summary>
-        public int LastTier;
+        /// <summary>Extra collision grids on the final source level. Zero for normal tiles.</summary>
+        public int OverzoomLevels;
         public float Padding;
 
         /// <summary>
@@ -143,7 +135,6 @@ namespace GeoFoundry.OpenMapTiles
             var lineLen = new NativeList<float>(64, Allocator.Temp);
             var own = new NativeParallelMultiHashMap<int, float4>(64, Allocator.Temp);
             var quadSlots = new NativeList<int>(256, Allocator.Temp);
-            var fits = new NativeArray<bool>(LastTier - FirstTier + 1, Allocator.Temp);
 
             Bounds[0] = new float3(float.MaxValue);
             Bounds[1] = new float3(float.MinValue);
@@ -166,33 +157,28 @@ namespace GeoFoundry.OpenMapTiles
                 float4 box = RotatedBox(layout.Box, cand.Angle) + new float4(-Padding, -Padding, Padding, Padding);
                 bool overlap = (req.Flags & OmtLabelFlags.AllowOverlap) != 0;
 
-                // A label below its minimum zoom is invisible and must not block other labels.
-                float styleMinZoom = math.max(rule.MinZoom, req.MinZoom);
-                int styleTier = math.clamp((int)math.ceil(styleMinZoom - TileZoom - 1e-4f), FirstTier, LastTier);
-                int floorTier = math.max(cand.MinTier, styleTier);
-                int minTier = floorTier;
-                if (!overlap)
+                // A fractional style limit shares the grid of the interval containing it. The upper
+                // bound is exclusive: an expired label must not block a replacement on a deeper grid.
+                int last = math.min(OverzoomLevels, (int)math.ceil(rule.MaxZoom - Coord.Z) - 1);
+                int first = last + 1;
+                for (int t = last; t >= cand.MinTier; --t)
                 {
-                    for (int t = FirstTier; t <= LastTier; t++)
-                        fits[t - FirstTier] = t >= floorTier && Fits(ref Occupancy, t, cand.TilePx, box) &&
-                                              Fits(ref own, t, cand.TilePx, box);
-                    minTier = int.MinValue;
-                    for (int t = LastTier; t >= floorTier && fits[t - FirstTier]; t--) minTier = t;
-                    if (minTier == int.MinValue) continue;
+                    float2 center = cand.TilePx * (1 << t);
+                    if (!overlap && (!Fits(ref Occupancy, t, center, box) || !Fits(ref own, t, center, box))) break;
+                    first = t;
+                    if (Coord.Z + t <= rule.MinZoom) break;
                 }
-
-                float minZoom = math.max(styleMinZoom, TileZoom + minTier);
-                float maxZoom = math.min(rule.MaxZoom, req.MaxZoom);
-                if (minZoom >= maxZoom) continue;
-
+                if (first > last) continue;
+                float minZoom = math.max(rule.MinZoom, Coord.Z + first);
                 if (!overlap)
-                    for (int t = minTier; t <= LastTier; t++)
+                    for (int t = first; t <= last; t++)
                     {
-                        if (Occupy) Insert(ref Occupancy, t, cand.TilePx, box);
-                        else Insert(ref own, t, cand.TilePx, box);
+                        float2 center = cand.TilePx * (1 << t);
+                        if (Occupy) Insert(ref Occupancy, t, center, box);
+                        else Insert(ref own, t, center, box);
                     }
 
-                Emit(cand, req, rule, layout, quads, minZoom, maxZoom, ref quadSlots);
+                Emit(cand, req, rule, layout, quads, minZoom, ref quadSlots);
             }
 
             BuildIndices(quadSlots);
@@ -207,7 +193,6 @@ namespace GeoFoundry.OpenMapTiles
             lineLen.Dispose();
             own.Dispose();
             quadSlots.Dispose();
-            fits.Dispose();
         }
 
         // ---- Text and icon layout ----------------------------------------------
@@ -341,6 +326,8 @@ namespace GeoFoundry.OpenMapTiles
             }
 
             layout.QuadCount = quads.Length - layout.QuadStart;
+            // A shield without any drawable route glyph is not an icon in its own right.
+            if (req.IconMode == OmtIconMode.Shield && hasIcon && layout.QuadCount == 1) return default;
             layout.Box = layout.QuadCount > 0 ? box : float4.zero;
             return layout;
         }
@@ -379,7 +366,7 @@ namespace GeoFoundry.OpenMapTiles
                             TilePx = uv * TilePixels,
                             Anchor = pos + new float3(0f, Lift, 0f),
                             Angle = 0f,
-                            MinTier = FirstTier,
+                            MinTier = 0,
                             Order = candidates.Length,
                         });
                     }
@@ -419,14 +406,14 @@ namespace GeoFoundry.OpenMapTiles
                 if (iconOnly)
                 {
                     for (float s = spacing * 0.5f; s < total; s += spacing)
-                        AddLineCandidate(r, s, 0f, FirstTier, false, ref candidates, linePx, lineLen);
+                        AddLineCandidate(r, s, 0f, 0, false, ref candidates, linePx, lineLen);
                     continue;
                 }
 
                 // The shortest tier at which the label fits the line at all.
-                int floorTier = FirstTier;
-                while (floorTier <= LastTier && total < labelLen * math.exp2(-floorTier)) floorTier++;
-                if (floorTier > LastTier) continue;
+                int floorTier = 0;
+                while (floorTier <= OverzoomLevels && total * (1 << floorTier) < labelLen) floorTier++;
+                if (floorTier > OverzoomLevels) continue;
 
                 if (total < spacing)
                 {
@@ -453,9 +440,9 @@ namespace GeoFoundry.OpenMapTiles
             int tier = floorTier;
             float2 a = default, b = default;
             bool ok = false;
-            for (; tier <= LastTier; tier++)
+            for (; tier <= OverzoomLevels; tier++)
             {
-                float half = labelLen * math.exp2(-tier) * 0.5f;
+                float half = labelLen * 0.5f / (1 << tier);
                 float center = math.clamp(s, math.min(half, total * 0.5f), math.max(total - half, total * 0.5f));
                 float s0 = math.max(0f, center - half), s1 = math.min(total, center + half);
                 a = PointAt(pts, len, s0);
@@ -548,9 +535,8 @@ namespace GeoFoundry.OpenMapTiles
         private static int CellKey(int tier, int cx, int cy) =>
             (int)math.hash(new int3(tier, cx, cy));
 
-        private static bool Fits(ref NativeParallelMultiHashMap<int, float4> grid, int tier, float2 tilePx, float4 box)
+        private static bool Fits(ref NativeParallelMultiHashMap<int, float4> grid, int tier, float2 c, float4 box)
         {
-            float2 c = tilePx * math.exp2(tier);
             float4 b = new float4(c + box.xy, c + box.zw);
             int2 min = (int2)math.floor(b.xy / CellSize), max = (int2)math.floor(b.zw / CellSize);
             for (int cy = min.y; cy <= max.y; cy++)
@@ -565,9 +551,8 @@ namespace GeoFoundry.OpenMapTiles
             return true;
         }
 
-        private static void Insert(ref NativeParallelMultiHashMap<int, float4> grid, int tier, float2 tilePx, float4 box)
+        private static void Insert(ref NativeParallelMultiHashMap<int, float4> grid, int tier, float2 c, float4 box)
         {
-            float2 c = tilePx * math.exp2(tier);
             float4 b = new float4(c + box.xy, c + box.zw);
             int2 min = (int2)math.floor(b.xy / CellSize), max = (int2)math.floor(b.zw / CellSize);
             for (int cy = min.y; cy <= max.y; cy++)
@@ -578,13 +563,17 @@ namespace GeoFoundry.OpenMapTiles
         // ---- Output --------------------------------------------------------------
 
         private void Emit(Candidate cand, OmtLabelRequest req, OmtLabelRuleData rule, Layout layout,
-            NativeList<Quad> quads, float minZoom, float maxZoom, ref NativeList<int> quadSlots)
+            NativeList<Quad> quads, float minZoom, ref NativeList<int> quadSlots)
         {
             float rotation = math.lengthsq(cand.Tangent) > 0f
                 ? ((req.Flags & OmtLabelFlags.KeepDirection) != 0 ? 2f : 1f)
                 : 0f;
             Color32 textColor = req.ColorOverride.a > 0 ? req.ColorOverride : rule.Color;
             var white = new Color32(255, 255, 255, 255);
+            // Zero means no scale test. Never hide a base-tier label when the active tile projects
+            // smaller than 512 px. Only extra detail on the final source zoom needs a scale gate.
+            float showMpp = minZoom > Coord.Z ? OmtZoom.MetersPerPixel(minZoom) : 0f;
+            float hideMpp = OverzoomLevels > 0 ? OmtZoom.MetersPerPixel(rule.MaxZoom) : 0f;
             var uv2 = new float4(cand.Tangent, rotation);
 
             Bounds[0] = math.min(Bounds[0], cand.Anchor);
@@ -603,7 +592,7 @@ namespace GeoFoundry.OpenMapTiles
                     Vertices.Add(new OmtLabelVertex
                     {
                         Uv0 = new float4(right ? quad.Uv.z : quad.Uv.x, top ? quad.Uv.w : quad.Uv.y, mode, rule.HaloWidth),
-                        Uv1 = new float4(right ? quad.Rect.z : quad.Rect.x, top ? quad.Rect.w : quad.Rect.y, minZoom, maxZoom),
+                        Uv1 = new float4(right ? quad.Rect.z : quad.Rect.x, top ? quad.Rect.w : quad.Rect.y, showMpp, hideMpp),
                         Uv2 = uv2,
                     });
                     Colors.Add(new OmtLabelColors { Color = color, Halo = rule.HaloColor });
